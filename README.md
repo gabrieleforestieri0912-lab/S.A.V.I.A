@@ -548,3 +548,7 @@ Dipendenza principale in dev: `electron ^31.0.0`. Dipendenze runtime (pure JavaS
 - `@vladmandic/face-api` — riconoscimento facciale (login/faccia)
 
 Le librerie di rendering (Three.js, MediaPipe, Font Awesome, Monaco) sono caricate via CDN dalle pagine HTML.
+
+## Licenza
+
+Rilasciato sotto licenza **MIT**. Vedi [LICENSE](LICENSE).
