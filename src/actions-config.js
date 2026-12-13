@@ -1,0 +1,259 @@
+/**
+ * S.A.V.I.A - Azioni & Comandi (ACTION_MAP / ACTION_KEYWORDS / dispatcher)
+ * Caricato PRIMA di cognitive.js in index.html. Espone le stesse globali
+ * che cognitive.js dichiarava (executeAction resta per compatibilità con
+ * system-ops.js, che lo sovrascrive come da ordine di caricamento).
+ */
+
+// Pagine dove le azioni di messaggistica sono disponibili
+const MSG_PAGES = ['index.html', 'terminal.html', 'knowledge.html', 'globe.html', 'face-training.html', 'news.html', 'stats.html'];
+
+function getCurrentPage() {
+  const p = window.location.pathname.split('/').pop();
+  return p || 'index.html';
+}
+
+let actionPayload = '';
+
+const ACTION_MAP = {
+  // ── Navigation ──
+  navigate_index:        { el: null, fn: () => { window.saviaOpen('index.html'); }, pages: ['terminal.html','knowledge.html','globe.html'] },
+  navigate_terminal:     { el: null, fn: () => { window.saviaOpen('terminal.html'); }, pages: ['index.html','knowledge.html','globe.html'] },
+  navigate_knowledge:    { el: null, fn: () => { window.saviaOpen('knowledge.html'); }, pages: ['index.html','terminal.html','globe.html'] },
+  navigate_globe:        { el: null, fn: () => { window.saviaOpen('globe.html'); }, pages: ['index.html','terminal.html','knowledge.html'] },
+
+  // ── System toggles (via API globali: niente più bottoni in sidebar) ──
+  toggle_overclock:      { el: null, fn: () => { window.saviaToggleOverclock && window.saviaToggleOverclock(); }, pages: ['index.html','terminal.html'] },
+  toggle_sound:          { el: null, fn: () => { window.saviaToggleSound && window.saviaToggleSound(); }, pages: ['index.html','terminal.html'] },
+  toggle_scanlines:      { el: null, fn: () => { window.saviaToggleScanlines && window.saviaToggleScanlines(); }, pages: ['index.html','terminal.html'] },
+
+  // ── Voice controls ──
+  toggle_wake:           { el: null, fn: () => { if (typeof toggleWake === 'function') toggleWake(); }, pages: ['index.html'] },
+  toggle_continuous:     { el: null, fn: () => { if (typeof toggleContinuous === 'function') toggleContinuous(); }, pages: ['index.html'] },
+  toggle_autospeak:      { el: null, fn: () => { window.saviaToggleAutoSpeak && window.saviaToggleAutoSpeak(); }, pages: ['index.html'] },
+
+  // ── Globe controls ──
+  toggle_globe_rotate:   { el: 'btn-globe-rotate', fn: null, pages: ['globe.html'] },
+  globe_global_view:     { el: 'btn-view-global', fn: null, pages: ['globe.html'] },
+  toggle_globe_gestures: { el: 'btn-globe-gestures', fn: null, pages: ['globe.html'] },
+  globe_city_back:       { el: 'btn-city-back', fn: null, pages: ['globe.html'] },
+
+  // ── Knowledge base ──
+  kb_index:              { el: 'kb-index-btn', fn: null, pages: ['knowledge.html'] },
+
+  // ── Memory ──
+  memory_scan_projects:  { el: 'mem-scan-btn', fn: null, pages: ['index.html'] },
+
+  navigate_face_training:{ el: null, fn: () => { window.saviaOpen('face-training.html'); }, pages: ['index.html','terminal.html','knowledge.html','globe.html'] },
+  navigate_news:         { el: null, fn: () => { window.saviaOpen('news.html'); }, pages: ['index.html','terminal.html','knowledge.html','globe.html','face-training.html'] },
+  navigate_stats:        { el: null, fn: () => { window.saviaOpen('stats.html'); }, pages: ['index.html','terminal.html','knowledge.html','globe.html','face-training.html','news.html'] },
+  // ── Logs ──
+  open_logs:             { el: 'system-logs-ticker', fn: null, pages: ['index.html','terminal.html','globe.html','knowledge.html'] },
+
+  // ── Messaging ──
+  send_whatsapp: { el: null, fn: () => {
+    const payload = cleanActionPayload(actionPayload);
+    const parts = payload.match(/^(.+?)\s+[-:]\s*(.+)$/s);
+    const phone = parts ? parts[1].trim() : '';
+    const message = parts ? parts[2].trim() : payload;
+    if (typeof executeAction === 'function') {
+      executeAction({ type: 'whatsapp', phone, message });
+    }
+  }, pages: MSG_PAGES },
+  send_sms: { el: null, fn: () => {
+    const payload = cleanActionPayload(actionPayload);
+    const parts = payload.match(/^(.+?)\s+[-:]\s*(.+)$/s);
+    const phone = parts ? parts[1].trim() : '';
+    const message = parts ? parts[2].trim() : payload;
+    if (typeof executeAction === 'function') {
+      executeAction({ type: 'sms', phone, message });
+    }
+  }, pages: MSG_PAGES },
+};
+
+function executeConfigAction(actionId, sourcePage) {
+  const action = ACTION_MAP[actionId];
+  if (!action) { addTickerEvent('warn', `Unknown action: ${actionId}`); return false; }
+
+  const current = sourcePage || getCurrentPage();
+  if (!action.pages.includes(current)) {
+    addTickerEvent('warn', `Action "${actionId}" not available in ${current}`);
+    return false;
+  }
+
+  if (action.fn) {
+    action.fn();
+    addTickerEvent('agent', `Action executed: ${actionId}`);
+    return true;
+  }
+
+  const el = document.getElementById(action.el);
+  if (!el) { addTickerEvent('warn', `Element "${action.el}" not found for ${actionId}`); return false; }
+
+  if (el.tagName === 'SELECT') el.dispatchEvent(new Event('change'));
+  else el.click();
+  addTickerEvent('agent', `Action executed: ${actionId}`);
+  return true;
+}
+
+const ACTION_KEYWORDS = {
+  // Navigation
+  'vai alla dashboard': 'navigate_index',
+  'vai alla home': 'navigate_index',
+  'torna alla home': 'navigate_index',
+  'apri la home': 'navigate_index',
+  'vai al terminale': 'navigate_terminal',
+  'apri il terminale': 'navigate_terminal',
+  'vai al command center': 'navigate_terminal',
+  'vai alla knowledge base': 'navigate_knowledge',
+  'apri la knowledge base': 'navigate_knowledge',
+  'vai al globo': 'navigate_globe',
+  'apri il globo': 'navigate_globe',
+  'vai al global timeline': 'navigate_globe',
+  'addestra il volto': 'navigate_face_training',
+  'apri face training': 'navigate_face_training',
+  'vai al face training': 'navigate_face_training',
+  'addestramento facciale': 'navigate_face_training',
+
+  // News feed
+  'apri le notizie': 'navigate_news',
+  'vai alle notizie': 'navigate_news',
+  'apri le news': 'navigate_news',
+  'mostra le notizie': 'navigate_news',
+  'ultime notizie': 'navigate_news',
+  'notizie tech': 'navigate_news',
+  'notizie ai': 'navigate_news',
+
+  // Stats
+  'vai alle statistiche': 'navigate_stats',
+  'apri statistiche': 'navigate_stats',
+  'mostra statistiche': 'navigate_stats',
+  'vai ai dati sistema': 'navigate_stats',
+  'apri dati sistema': 'navigate_stats',
+  'dashboard system': 'navigate_stats',
+  'stats': 'navigate_stats',
+  'statistiche': 'navigate_stats',
+
+  // System toggles
+  'attiva overclock': 'toggle_overclock',
+  'disattiva overclock': 'toggle_overclock',
+  'overclock': 'toggle_overclock',
+  'attiva suoni': 'toggle_sound',
+  'disattiva suoni': 'toggle_sound',
+  'attiva effetti sonori': 'toggle_sound',
+  'disattiva effetti sonori': 'toggle_sound',
+  'attiva scanlines': 'toggle_scanlines',
+  'disattiva scanlines': 'toggle_scanlines',
+
+  // Voice
+  'attiva wake word': 'toggle_wake',
+  'disattiva wake word': 'toggle_wake',
+  'attiva comando vocale': 'toggle_wake',
+  'disattiva comando vocale': 'toggle_wake',
+  'attiva conversazione continua': 'toggle_continuous',
+  'disattiva conversazione continua': 'toggle_continuous',
+  'attiva auto speak': 'toggle_autospeak',
+  'disattiva auto speak': 'toggle_autospeak',
+
+  // Globe
+  'attiva rotazione globo': 'toggle_globe_rotate',
+  'disattiva rotazione globo': 'toggle_globe_rotate',
+  'vista globale': 'globe_global_view',
+  'mostra vista globale': 'globe_global_view',
+  'attiva gesti globo': 'toggle_globe_gestures',
+  'disattiva gesti globo': 'toggle_globe_gestures',
+
+  // Knowledge base
+  'indicizza directory': 'kb_index',
+  'scansiona directory': 'kb_index',
+  'aggiungi documenti': 'kb_index',
+
+  // Memory
+  'scansiona progetti': 'memory_scan_projects',
+
+  // WhatsApp
+  'invia whatsapp': 'send_whatsapp',
+  'manda whatsapp': 'send_whatsapp',
+  'invia messaggio whatsapp': 'send_whatsapp',
+  'manda messaggio whatsapp': 'send_whatsapp',
+  'scrivi su whatsapp': 'send_whatsapp',
+  'whatsapp': 'send_whatsapp',
+
+  // SMS
+  'invia sms': 'send_sms',
+  'manda sms': 'send_sms',
+  'invia messaggio sms': 'send_sms',
+  'manda messaggio sms': 'send_sms',
+  'scrivi un sms': 'send_sms',
+  'mandami un sms': 'send_sms',
+  'sms': 'send_sms',
+
+  // Logs
+  'apri log': 'open_logs',
+  'mostra log': 'open_logs',
+  'apri system log': 'open_logs',
+};
+
+// Strozza congiunzioni/articoli iniziali dal payload vocale
+// (es. "al canale mazzucchelli" → "mazzucchelli", "sviluppo personale" resta invariato).
+function cleanActionPayload(raw) {
+  let s = String(raw || '').replace(/^[\s,.:!?;]+/, '').trim();
+  for (let i = 0; i < 3; i++) {
+    const m = s.match(/^(al|alle|alla|ai|agli|a|il|lo|la|i|gli|di|del|della|delle|dei|dello|su|nel|nella|nello|in|per|una|uno|un)\s+/i);
+    if (m) s = s.slice(m[0].length).trim();
+    else break;
+  }
+  return s.replace(/[\s,.;:!?]+$/, '').trim();
+}
+
+// Frasi che spengono completamente S.A.V.I.A (chat o voce).
+// Verificate direttamente qui: il dispatcher generico executeConfigAction()
+// è ombreggiato da system-ops.js (caricato dopo), quindi l'app non
+// resterebbe raggiungibile attraverso ACTION_MAP.
+const SHUTDOWN_KEYWORDS = [
+  /^spegni( tantissimo)?( il)?( completamente)? savia/i,
+  /^spegni( la| il)?( applicazione| programma| app| software| sistema costruttivo)?$/i,
+  /^spegni tutto$/i,
+  /^spegni il computer$/i,
+  /^spegniti$/i,
+  /^vai a dormire$/i,
+  /^chiudi( completamente)?( la| il)?( applicazione| programma| app| software| savia)?$/i,
+  /^esci( da savia)?( dal programma)?$/i,
+  /^termina( il)?( programma| savia)?$/i,
+  /^arresta( savia)?( il programma)?$/i,
+  /^shutdown$/i,
+  /^power off$/i,
+];
+
+function isShutdownRequest(query) {
+  const q = query.trim();
+  return SHUTDOWN_KEYWORDS.some(rx => rx.test(q));
+}
+
+function detectAndExecuteAction(query, sourcePage) {
+  const lower = query.toLowerCase().trim();
+
+  if (isShutdownRequest(query)) {
+    addTickerEvent('sys', '[SYS] Spegnimento richiesto da utente.');
+    if (typeof sendNotification === 'function') {
+      sendNotification('Spegnimento di S.A.V.I.A in corso…', 'warn', 3000);
+    }
+    if (window.electronAPI && window.electronAPI.quitApp) {
+      window.electronAPI.quitApp();
+    } else {
+      window.close();
+    }
+    return true;
+  }
+
+  for (const [keyword, actionId] of Object.entries(ACTION_KEYWORDS)) {
+    if (lower === keyword || lower.startsWith(keyword + ' ') || lower.startsWith(keyword + '.') || lower.startsWith(keyword + ',')) {
+      actionPayload = lower === keyword ? '' : cleanActionPayload(query.slice(keyword.length));
+      addTickerEvent('agent', `Command recognized: "${keyword}"${actionPayload ? ` → "${actionPayload}"` : ''} → ${actionId}`);
+      const ok = executeConfigAction(actionId, sourcePage);
+      actionPayload = '';
+      return ok;
+    }
+  }
+  return false;
+}

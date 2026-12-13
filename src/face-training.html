@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>S.A.V.I.A - Face Training</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="lib/face-api.js"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-primary);
+      color: var(--accent-cyan);
+      font-family: var(--font-mono);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    #train-main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 40px;
+      padding: 20px;
+      position: relative;
+    }
+
+    #train-main::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse at 50% 50%, rgba(255,171,46,0.03) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .camera-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 15px;
+    }
+
+    .camera-frame {
+      position: relative;
+      width: 480px;
+      height: 360px;
+      border: 1px solid rgba(255,171,46,0.25);
+      border-radius: 6px;
+      overflow: hidden;
+      background: #000;
+      box-shadow: 0 0 30px rgba(255,171,46,0.08), inset 0 0 60px rgba(0,0,0,0.6);
+    }
+
+    .camera-frame::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(255,171,46,0.03) 0%, transparent 50%, rgba(255,171,46,0.03) 100%);
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    #video {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.85;
+      transform: scaleX(-1);
+    }
+
+    #overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      transform: scaleX(-1);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .frame-corner {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      border-color: var(--accent-cyan);
+      border-style: solid;
+      border-width: 0;
+      z-index: 6;
+      filter: drop-shadow(0 0 4px var(--accent-cyan-glow));
+    }
+
+    .frame-corner.tl { top: 6px; left: 6px; border-top-width: 2px; border-left-width: 2px; }
+    .frame-corner.tr { top: 6px; right: 6px; border-top-width: 2px; border-right-width: 2px; }
+    .frame-corner.bl { bottom: 6px; left: 6px; border-bottom-width: 2px; border-left-width: 2px; }
+    .frame-corner.br { bottom: 6px; right: 6px; border-bottom-width: 2px; border-right-width: 2px; }
+
+    .scanline-overlay {
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.15) 2px, rgba(0,0,0,0.15) 4px);
+      pointer-events: none;
+      z-index: 7;
+      opacity: 0.5;
+    }
+
+    .scan-bar {
+      position: absolute;
+      left: 0;
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent-cyan), transparent);
+      box-shadow: 0 0 12px var(--accent-cyan-glow);
+      z-index: 4;
+      animation: scanMove 2.5s ease-in-out infinite;
+      opacity: 0.6;
+    }
+
+    @keyframes scanMove {
+      0% { top: 0; opacity: 0.2; }
+      50% { opacity: 0.8; }
+      100% { top: 100%; opacity: 0.2; }
+    }
+
+    .face-guide {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 120px;
+      height: 160px;
+      border: 1px dashed rgba(255,171,46,0.15);
+      border-radius: 40% / 50%;
+      z-index: 2;
+      pointer-events: none;
+      animation: guidePulse 3s ease-in-out infinite;
+    }
+
+    @keyframes guidePulse {
+      0%, 100% { border-color: rgba(255,171,46,0.1); box-shadow: 0 0 10px rgba(255,171,46,0.05); }
+      50% { border-color: rgba(255,171,46,0.25); box-shadow: 0 0 20px rgba(255,171,46,0.1); }
+    }
+
+    .info-panel {
+      width: 340px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .info-panel .panel-title {
+      font-family: var(--font-hud);
+      font-size: 11px;
+      letter-spacing: 3px;
+      color: rgba(255,255,255,0.3);
+      margin-bottom: 4px;
+    }
+
+    .info-card {
+      background: rgba(0,0,0,0.3);
+      border: 1px solid rgba(255,255,255,0.05);
+      border-radius: 4px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      transition: all 0.3s;
+    }
+
+    .status-dot.idle { background: rgba(255,255,255,0.2); box-shadow: none; }
+    .status-dot.scanning { background: var(--accent-cyan); box-shadow: 0 0 10px var(--accent-cyan); animation: pulse-dot 1s infinite; }
+    .status-dot.success { background: #00ff88; box-shadow: 0 0 10px #00ff88; }
+    .status-dot.error { background: var(--accent-red); box-shadow: 0 0 10px var(--accent-red); }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 0.5; }
+      50% { opacity: 1; }
+    }
+
+    #statusMsg {
+      font-family: var(--font-hud);
+      font-size: 11px;
+      letter-spacing: 2px;
+      color: var(--accent-cyan);
+      text-shadow: 0 0 5px var(--accent-cyan-glow);
+      flex: 1;
+    }
+
+    .bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: rgba(255,255,255,0.4);
+      letter-spacing: 1px;
+    }
+
+    .bar-label span:last-child {
+      font-family: var(--font-mono);
+      color: var(--accent-cyan);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      background: rgba(255,255,255,0.05);
+      border-radius: 3px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.3s ease, background 0.3s ease;
+      width: 0%;
+    }
+
+    .progress-fill.low { background: var(--accent-red); box-shadow: 0 0 8px var(--accent-red); }
+    .progress-fill.medium { background: var(--accent-gold); box-shadow: 0 0 8px var(--accent-gold); }
+    .progress-fill.high { background: #00ff88; box-shadow: 0 0 8px #00ff88; }
+    .progress-fill.perfect { background: var(--accent-cyan); box-shadow: 0 0 8px var(--accent-cyan-glow); }
+
+    .profile-state {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: rgba(0,0,0,0.2);
+      border: 1px solid rgba(255,171,46,0.08);
+      border-radius: 4px;
+    }
+
+    .profile-state .shield-icon { font-size: 18px; color: var(--accent-cyan); filter: drop-shadow(0 0 4px var(--accent-cyan-glow)); }
+
+    .profile-state .profile-info { flex: 1; }
+    .profile-state .profile-name { font-family: var(--font-hud); font-size: 10px; color: rgba(255,255,255,0.5); letter-spacing: 1px; }
+    .profile-state .profile-value { font-family: var(--font-hud); font-size: 12px; color: var(--accent-cyan); letter-spacing: 1px; text-shadow: 0 0 5px var(--accent-cyan-glow); }
+
+    .train-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .train-actions .row { display: flex; gap: 10px; }
+    .train-actions .row .hud-action-btn, .train-actions .row .hud-action-btn-primary { flex: 1; justify-content: center; }
+
+    .hud-decoration {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 9px;
+      letter-spacing: 3px;
+      color: rgba(255,255,255,0.1);
+      font-family: var(--font-hud);
+      pointer-events: none;
+    }
+
+    .hud-action-btn-primary, .hud-action-btn {
+      background: transparent;
+      border: 1px solid var(--accent-cyan);
+      color: var(--accent-cyan);
+      padding: 8px 16px;
+      font-family: var(--font-hud);
+      font-size: 10px;
+      letter-spacing: 1px;
+      cursor: pointer;
+      transition: all 0.3s;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hud-action-btn-primary:hover { background: var(--accent-cyan); color: #000; box-shadow: 0 0 15px var(--accent-cyan-glow); }
+    .hud-action-btn:hover { background: rgba(255,171,46,0.1); box-shadow: 0 0 15px var(--accent-cyan-glow); }
+    .hud-action-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .train-hint {
+      font-size: 9px;
+      color: rgba(255,255,255,0.25);
+      letter-spacing: 1px;
+      font-family: var(--font-hud);
+      line-height: 1.6;
+    }
+
+    @media (max-width: 900px) {
+      #train-main { flex-direction: column; gap: 20px; }
+      .camera-frame { width: 360px; height: 270px; }
+      .info-panel { width: 360px; }
+    }
+  </style>
+</head>
+<body>
+
+  <header id="hud-header">
+    <div class="header-left">
+      <span class="system-status-indicator blink"></span>
+      <span class="system-title">S.A.V.I.A</span>
+      <span class="system-version">v4.0.0</span>
+    </div>
+    <div class="header-center">FACE_TRAINING // ADDESTRAMENTO_BIOMETRICO</div>
+    <div class="header-right">
+      <span id="clock-display" style="font-size:14px;">00:00:00</span>
+      <div class="window-controls">
+        <button class="win-btn" id="btn-minimize">&#9472;</button>
+        <button class="win-btn" id="btn-maximize">&#9633;</button>
+        <button class="win-btn" id="btn-close">&#10005;</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="train-main">
+
+    <div class="camera-section">
+      <div class="camera-frame">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="overlay"></canvas>
+        <div class="scan-bar"></div>
+        <div class="scanline-overlay"></div>
+        <div class="face-guide"></div>
+        <span class="frame-corner tl"></span>
+        <span class="frame-corner tr"></span>
+        <span class="frame-corner bl"></span>
+        <span class="frame-corner br"></span>
+      </div>
+      <div style="font-size:9px;letter-spacing:2px;color:rgba(255,255,255,0.15);font-family:var(--font-hud);">
+        <i class="fas fa-fingerprint" style="margin-right:4px;"></i> TRAINING DATASET VOLTO
+      </div>
+    </div>
+
+    <div class="info-panel">
+      <div class="panel-title">◆ PIPELINE DI ADDESTRAMENTO</div>
+
+      <div class="info-card">
+        <div class="status-row">
+          <span class="status-dot idle" id="statusDot"></span>
+          <span id="statusMsg">PROFILO NON REGISTRATO</span>
+        </div>
+      </div>
+
+      <div class="info-card" style="gap: 6px;">
+        <div class="bar-label">
+          <span>CAMPIONI RACCOLTI</span>
+          <span id="samplePct">0/0</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="sampleBar"></div>
+        </div>
+      </div>
+
+      <div class="info-card" style="gap: 6px;">
+        <div class="bar-label">
+          <span>QUALITA' FRAME</span>
+          <span id="qualityPct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="qualityBar"></div>
+        </div>
+      </div>
+
+      <div class="profile-state">
+        <i class="fas fa-shield-alt shield-icon"></i>
+        <div class="profile-info">
+          <div class="profile-name">PROFILO BIOMETRICO</div>
+          <div class="profile-value" id="profileState">NON REGISTRATO</div>
+        </div>
+        <i class="fas fa-id-card" style="color:rgba(255,255,255,0.15);font-size:16px;"></i>
+      </div>
+
+      <div class="train-actions">
+        <div class="row">
+          <button class="hud-action-btn-primary" id="btnStart">
+            <i class="fas fa-camera"></i> AVVIA TRAINING
+          </button>
+        </div>
+        <div class="row">
+          <button class="hud-action-btn" id="btnReset">
+            <i class="fas fa-trash-alt"></i> RESET PROFILO
+          </button>
+          <button class="hud-action-btn" id="btnDone">
+            <i class="fas fa-check"></i> FINE
+          </button>
+        </div>
+        <div class="train-hint">
+          Raccogli circa 12 frame del tuo volto. Muovi leggermente la testa tra un
+          campione e l'altro. I frame con punteggio basso e i valori anomali vengono
+          scartati automaticamente.
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-decoration">// FACE_TRAINING_v2 // ENROLL_OWNER // S.A.V.I.A</div>
+
+  </main>
+
+  <script src="face-training.js"></script>
+  <script src="face-training-page.js"></script>
+  <script src="stt-local.js"></script>
+  <script src="page-voice.js"></script>
+</body>
+</html>

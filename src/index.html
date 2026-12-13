@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>S.A.V.I.A. - Cognitive HUD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="lib/three.min.js"></script>
+</head>
+<body>
+
+  <header id="hud-header">
+    <div class="header-left">
+      <span class="system-status-indicator blink"></span>
+      <span class="system-title">S.A.V.I.A</span>
+      <span class="system-version">v4.0.0</span>
+    </div>
+
+    <div class="header-center">
+      <span class="breadcrumb">Savia · Chat</span>
+    </div>
+
+    <div class="header-right">
+      <button id="btn-test-notif" class="notif-test-btn" title="Test Notification">&#9839;</button>
+      <div class="window-controls">
+        <button class="win-btn" id="btn-minimize" title="Minimize">&#9472;</button>
+        <button class="win-btn" id="btn-maximize" title="Maximize">&#9633;</button>
+        <button class="win-btn" id="btn-close" title="Close">&#10005;</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="app-workspace">
+
+    <aside id="left-sidebar">
+      <div class="nav-rail-header">
+        <div class="nav-rail-logo"><i class="fas fa-brain"></i></div>
+        <span class="nav-rail-title">Savia</span>
+      </div>
+
+      <div class="nav-rail-items">
+        <div class="nav-rail-section-label">Principale</div>
+
+        <div class="nav-rail-item active" onclick="window.location.href='index.html'">
+          <div class="nav-icon"><i class="fas fa-terminal"></i></div>
+          <div class="nav-label">
+            <span class="nav-label-main">Chat</span>
+          </div>
+        </div>
+
+        <div class="nav-rail-item" onclick="window.location.href='terminal.html'">
+          <div class="nav-icon"><i class="fas fa-folder-open"></i></div>
+          <div class="nav-label">
+            <span class="nav-label-main">Terminale</span>
+          </div>
+        </div>
+
+        <div class="nav-rail-item" id="nav-editor" onclick="showEditorView()">
+          <div class="nav-icon"><i class="fas fa-code"></i></div>
+          <div class="nav-label">
+            <span class="nav-label-main">Editor</span>
+          </div>
+        </div>
+
+        <div class="nav-rail-divider"></div>
+        <div class="nav-rail-section-label">Moduli</div>
+
+        <div class="nav-rail-item" onclick="window.location.href='globe.html'">
+          <div class="nav-icon"><i class="fas fa-globe"></i></div>
+          <div class="nav-label">
+            <span class="nav-label-main">Mondo</span>
+          </div>
+        </div>
+
+        <div class="nav-rail-item" onclick="window.location.href='knowledge.html'">
+          <div class="nav-icon"><i class="fas fa-database"></i></div>
+          <div class="nav-label">
+            <span class="nav-label-main">Conoscenza</span>
+          </div>
+        </div>
+
+        <div class="nav-rail-item" onclick="window.location.href='news.html'">
+          <div class="nav-icon"><i class="fas fa-newspaper"></i></div>
+          <div class="nav-label">
+            <span class="nav-label-main">Notizie</span>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="nav-rail-footer">
+        <div class="nav-rail-section-label">Servizi</div>
+        <div class="nav-rail-item" id="svc-cognitive" style="cursor:default;">
+          <div class="nav-icon"><i class="fas fa-brain"></i></div>
+          <div class="nav-label">
+            <span class="nav-label-main">Nucleo AI</span>
+          </div>
+          <span class="item-status offline" id="ai-status-dot"></span>
+        </div>
+        <div class="nav-rail-item" id="svc-telemetry" style="cursor:default;">
+          <div class="nav-icon"><i class="fas fa-chart-line"></i></div>
+          <div class="nav-label">
+            <span class="nav-label-main">Sistema</span>
+          </div>
+        </div>
+        <div class="nav-rail-item" id="svc-fileindexing" style="cursor:pointer;">
+          <div class="nav-icon"><i class="fas fa-folder-tree"></i></div>
+          <div class="nav-label">
+            <span class="nav-label-main">File</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <section id="central-core-container">
+
+      <div id="view-terminal" class="view-panel flex-grow-column">
+        <div id="central-reactor-hud" class="hud-panel-flat orb-stage">
+          <div id="savia-orb-wrap">
+            <canvas id="savia-orb"></canvas>
+            <div id="reactor-fallback" style="display:none;">
+              <div class="reactor-outer-ring">
+                <svg class="reactor-svg" viewBox="0 0 200 200">
+                  <circle class="ring ring-outer" cx="100" cy="100" r="85" />
+                  <circle class="ring ring-segmented" cx="100" cy="100" r="70" stroke-dasharray="15 8" />
+                  <circle class="ring ring-inner" cx="100" cy="100" r="55" stroke-dasharray="8 4" />
+                  <g class="reactor-nodes">
+                    <circle cx="100" cy="30" r="5" class="node" />
+                    <circle cx="170" cy="100" r="5" class="node" />
+                    <circle cx="100" cy="170" r="5" class="node" />
+                    <circle cx="30" cy="100" r="5" class="node" />
+                  </g>
+                  <circle class="ring-core" cx="100" cy="100" r="22" />
+                  <path d="M100 10V45 M100 155V190 M10 100H45 M155 100H190" stroke="rgba(255,171,46,0.4)" stroke-width="1.5" />
+                </svg>
+              </div>
+            </div>
+            <div class="reactor-status-overlay orb-status">
+              <div class="core-freq-label">Stato</div>
+              <div class="core-freq-value" id="system-bridge-status">Connessione…</div>
+            </div>
+            <button id="btn-chat-toggle" class="hud-action-btn" title="Mostra / nascondi chat">
+              <i class="fas fa-comment-dots"></i> Chat
+            </button>
+          </div>
+        </div>
+
+        <div id="chat-terminal-panel" class="hud-panel flex-grow chat-overlay hidden-chat">
+          <div class="panel-header">
+            <h2>Chat</h2>
+            <span class="sub-header-telemetry" id="chat-model-info">xKiro · qwen3.7-max</span>
+            <div id="voice-chat-indicator">
+              <i class="fas fa-microphone vc-mic idle" id="chat-vc-mic"></i>
+              <span class="vc-label" id="chat-vc-label">VOICE</span>
+            </div>
+          </div>
+
+          <div class="panel-content flex-column-layout">
+            <div id="terminal-logs" class="scrollable">
+              <div class="log-message system">
+                <span class="log-timestamp">[18:34:53]</span>
+                <span class="log-sender">[Savia]:</span>
+                <span class="log-text">Pronta.</span>
+              </div>
+              <div class="log-message system">
+                <span class="log-timestamp">[18:34:54]</span>
+                <span class="log-sender">[Stato]:</span>
+                <span class="log-text" id="initialization-log">Connessione…</span>
+              </div>
+            </div>
+
+            <div id="typing-indicator" class="hidden">
+              <span class="indicator-text">Savia sta rispondendo…</span>
+              <div class="progress-bar-container">
+                <div class="progress-bar-pulse"></div>
+              </div>
+            </div>
+
+            <form id="terminal-input-form">
+              <div class="input-glow-wrapper">
+                <span class="terminal-prompt">&gt;&gt;</span>
+                <input type="text" id="terminal-input" autocomplete="off" placeholder="Scrivi un messaggio…" />
+                <button type="submit" id="btn-submit-cmd">
+                  <span class="btn-text">Invia</span>
+                  <span class="btn-glitch"></span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div id="view-editor" class="view-panel hidden">
+        <div id="editor-panel" class="hud-panel-flat flex-grow-column" style="margin:0;border-radius:0;height:100%;">
+          <div id="editor-header">
+            <div class="editor-header-left">
+              <i class="fas fa-code" style="color:var(--accent-cyan);font-size:14px;"></i>
+              <span id="editor-filename" class="editor-filename">Nessun file</span>
+            </div>
+            <div id="editor-controls">
+              <button class="hud-action-btn" id="btnEditorOpen" title="Open file" style="font-size:9px;padding:6px 10px;">
+                <i class="fas fa-folder-open"></i>
+              </button>
+              <button class="hud-action-btn" id="btnEditorNew" title="New file" style="font-size:9px;padding:6px 10px;">
+                <i class="fas fa-file"></i>
+              </button>
+              <button class="hud-action-btn" id="btnEditorSave" style="font-size:9px;padding:6px 12px;">
+                <i class="fas fa-save"></i> SAVE
+              </button>
+            </div>
+          </div>
+          <div id="editor-body" style="display:flex;flex:1;min-height:0;">
+            <div id="editor-file-tree" class="hidden">
+              <div id="file-tree-header">
+                <span id="file-tree-title">EXPLORE PROJECT</span>
+                <button id="btn-close-tree" class="hud-action-btn" style="font-size:7px;padding:2px 6px;border:none;background:none;">
+                  <i class="fas fa-times"></i>
+                </button>
+              </div>
+              <div id="file-tree-list" class="scrollable"></div>
+            </div>
+            <div id="monaco-editor-container"></div>
+          </div>
+          <div id="editor-status-bar">
+            <span id="editor-status-text">Pronto</span>
+            <span id="editor-file-path" style="color:rgba(255,255,255,0.15);font-size:9px;margin-left:12px;"></span>
+            <span id="editor-cursor-pos">LN 1, COL 1</span>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <aside id="right-sidebar" class="hud-panel">
+      <!-- Clock Panel at the top of the right sidebar -->
+      <div class="sidebar-clock-panel">
+        <div class="panel-header sidebar-clock-header">
+          <h2>Ora</h2>
+        </div>
+        <div id="clock-display">00:00:00</div>
+      </div>
+
+      <div id="sidebar-telemetry-container" class="sidebar-subview flex-grow-column">
+        <div class="panel-header">
+          <h2>Sistema</h2>
+          <span class="sub-header-telemetry">Live</span>
+        </div>
+
+        <div class="panel-content scrollable">
+          <div class="telemetry-card">
+            <div class="card-header">
+              <span>CPU</span>
+              <span id="txt-cpu-load">0%</span>
+            </div>
+            <div class="progress-gauge">
+              <div class="gauge-fill neon-cyan-glow" id="fill-cpu" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="telemetry-card">
+            <div class="card-header">
+              <span>Memoria</span>
+              <span id="txt-mem-load">0 GB</span>
+            </div>
+            <div class="progress-gauge">
+              <div class="gauge-fill neon-purple-glow" id="fill-mem" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="telemetry-card">
+            <div class="card-header">
+              <span>Rete AI</span>
+              <span id="txt-ping-load">-- ms</span>
+            </div>
+            <div class="progress-gauge">
+              <div class="gauge-fill neon-gold-glow" id="fill-ping" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="telemetry-card">
+            <div class="card-header">
+              <span>Batteria</span>
+              <span id="txt-battery-load">N/A</span>
+            </div>
+            <div class="progress-gauge">
+              <div class="gauge-fill neon-cyan-glow" id="fill-battery" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="hud-control-group">
+            <h3>Memoria <span class="mem-badge" id="mem-badge">…</span></h3>
+            <div class="mem-section">
+              <div class="mem-header" id="mem-projects-header">
+                <i class="fas fa-folder-open"></i> Progetti <span class="mem-count" id="mem-projects-count">0</span>
+              </div>
+              <div class="mem-list" id="mem-projects-list"></div>
+            </div>
+            <button class="mem-scan-btn" id="mem-scan-btn"><i class="fas fa-sync-alt"></i> Scansiona progetti</button>
+          </div>
+        </div>
+
+        <div class="sidebar-ticker-footer" id="system-logs-ticker">
+          <div class="ticker-title">Eventi</div>
+          <div class="ticker-content" id="ticker-events">
+            <div class="ticker-item">Memoria pronta.</div>
+            <div class="ticker-item">In ascolto.</div>
+          </div>
+        </div>
+      </div>
+
+    </aside>
+
+  </main>
+
+  <div id="hud-scanlines"></div>
+
+  <div id="boot-overlay">
+    <div class="boot-core">
+      <div class="boot-core-ring">
+        <div class="boot-core-center"></div>
+      </div>
+    </div>
+    <div class="boot-title">S.A.V.I.A</div>
+    <div class="boot-acron">SMART ARTIFICIAL VIRTUAL INTELLIGENCE ASSISTANT</div>
+    <div class="boot-sub">Avvio interfaccia</div>
+    <div id="boot-log" class="boot-log"></div>
+    <div class="boot-progress-track">
+      <div id="boot-bar" class="boot-progress-fill"></div>
+    </div>
+    <div class="boot-footer">
+      <span>SYSTEM BOOT</span>
+      <span id="boot-state">0%</span>
+    </div>
+  </div>
+
+  <audio id="audio-click" src="https://assets.mixkit.co/active_storage/sfx/2568/2568-84.wav" preload="none"></audio>
+  <audio id="audio-beep" src="https://assets.mixkit.co/active_storage/sfx/951/951-84.wav" preload="none"></audio>
+
+  <div id="logs-modal" class="hidden-modal">
+    <div id="logs-modal-content" class="hud-panel-flat">
+      <header class="modal-header">
+        <div class="modal-title-left">
+          <span class="system-status-indicator blink"></span>
+          <span class="modal-title-text">Log di sistema</span>
+        </div>
+        <div class="modal-header-right">
+          <span id="modal-clock">00:00:00</span>
+          <button id="btn-close-modal" class="modal-close-btn"><i class="fas fa-times"></i></button>
+        </div>
+      </header>
+
+      <section class="modal-toolbar">
+        <div class="filter-group">
+            <button class="filter-btn active" data-filter="all">Tutti</button>
+            <button class="filter-btn" data-filter="sys">Sistema</button>
+            <button class="filter-btn" data-filter="particles">Particelle</button>
+            <button class="filter-btn" data-filter="ai">AI</button>
+            <button class="filter-btn" data-filter="warn">Avvisi</button>
+        </div>
+        <div class="modal-telemetry">
+          Log: <span id="modal-logs-count">0</span>
+        </div>
+      </section>
+
+      <main id="modal-logs-body" class="scrollable">
+        <div id="modal-logs-list"></div>
+      </main>
+
+      <footer class="modal-footer-box">
+        <div class="footer-left">
+          <span>Log di Savia</span>
+        </div>
+        <div class="footer-right">
+            <button id="btn-clear-modal-logs" class="hud-action-btn-danger">
+              <span class="indicator red"></span> Pulisci
+            </button>
+            <button id="btn-close-modal-footer" class="hud-action-btn-primary">
+              Chiudi
+            </button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js" defer></script>
+  <script src="boot.js"></script>
+  <script src="shared.js"></script>
+  <script src="agents.js"></script>
+  <script src="actions-config.js"></script>
+  <script src="cognitive.js"></script>
+  <script src="news.js"></script>
+  <script src="telemetry.js"></script>
+  <script src="memory.js"></script>
+  <script src="system-ops.js"></script>
+  <script src="stt-local.js"></script>
+  <script src="orb.js"></script>
+  <script src="voice-control.js"></script>
+  <script src="knowledge-base.js"></script>
+  <script src="editor-integrated.js"></script>
+
+  <script>
+    // Chat a scomparsa (default chiusa): il globo resta protagonista
+    (function initChatToggle() {
+      var panel = document.getElementById('chat-terminal-panel');
+      var btn = document.getElementById('btn-chat-toggle');
+      function setOpen(open) {
+        if (!panel) return;
+        panel.classList.toggle('hidden-chat', !open);
+        if (btn) btn.classList.toggle('active', open);
+        try { localStorage.setItem('savia-chat-open', open ? '1' : '0'); } catch (e) {}
+        if (open) {
+          var input = document.getElementById('terminal-input');
+          if (input) setTimeout(function () { input.focus(); }, 120);
+          var logs = document.getElementById('terminal-logs');
+          if (logs) logs.scrollTop = logs.scrollHeight;
+        }
+      }
+      window.saviaToggleChat = function (force) {
+        var isOpen = panel && !panel.classList.contains('hidden-chat');
+        setOpen(typeof force === 'boolean' ? force : !isOpen);
+      };
+      if (btn) btn.addEventListener('click', function () { window.saviaToggleChat(); });
+      var open = false;
+      try { open = localStorage.getItem('savia-chat-open') === '1'; } catch (e) {}
+      setOpen(open);
+    })();
+
+    // Agent selector in sidebar
+    document.addEventListener('DOMContentLoaded', function() {
+      var sel = document.getElementById('agent-select');
+      if (sel) {
+        sel.addEventListener('change', function() {
+          var agentId = this.value;
+          setActiveAgent(agentId);
+          var agent = AGENTS[agentId];
+          var dot = document.getElementById('agent-dot');
+          var statusText = document.getElementById('agent-status-text');
+          if (dot) dot.style.background = agent ? agent.color : 'var(--accent-cyan)';
+          if (statusText) statusText.textContent = agent ? agent.name : 'Automatico';
+          playAudio(audioClick);
+          addTickerEvent('agent', 'Agente: ' + (agent ? agent.name : 'Automatico'));
+        });
+      }
+
+      document.addEventListener('savia-response-complete', function(e) {
+        var dot = document.getElementById('agent-dot');
+        var statusText = document.getElementById('agent-status-text');
+        var agent = AGENTS[currentAgentId];
+        if (dot) dot.style.background = agent ? agent.color : 'var(--accent-cyan)';
+        if (statusText) statusText.textContent = agent ? agent.name : 'Automatico';
+      });
+
+      var params = new URLSearchParams(window.location.search);
+      if (params.get('view') === 'editor') {
+        showEditorView();
+        var filePath = params.get('file');
+        if (filePath && window.loadFileInEditor) {
+          window.loadFileInEditor(decodeURIComponent(filePath));
+        }
+      }
+    });
+
+    // Legacy public API used by other scripts
+    window.hideAllViews = function() {
+      ['view-terminal', 'view-editor'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+      document.querySelectorAll('#left-sidebar .module-item').forEach(function(el) {
+        el.classList.remove('active');
+        var dot = el.querySelector('.item-status');
+        if (dot) dot.className = 'item-status offline';
+      });
+    };
+    window.showTerminalView = function() {
+      navigateTo('index.html');
+    };
+    window.showEditorView = function(filePath) {
+      navigateTo('editor', filePath ? { file: filePath } : null);
+    };
+    window.toggleEditorSidebar = function(show) {
+      var section = document.getElementById('editor-sidebar-section');
+      if (section) section.style.display = show ? '' : 'none';
+    };
+  </script>
+  <script src="nav-windows.js"></script>
+</body>
+</html>
