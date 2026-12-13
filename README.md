@@ -9,6 +9,12 @@
 
 ---
 
+> **English.** S.A.V.I.A is a JARVIS-style AI assistant for Windows built with Electron: a
+> holographic HUD, voice commands with a wake word, multi-shell terminals, a RAG knowledge base,
+> multi-agent routing, reminders, and MCP servers to connect other apps. It talks to any
+> OpenAI-compatible API (xKiro by default). Install it with `npm install` and `npm start`, then
+> put your API key in `%APPDATA%\savia\savia-config.json` (see below).
+
 ## Installazione
 
 ### Requisiti
