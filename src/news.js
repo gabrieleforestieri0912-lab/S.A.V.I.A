@@ -349,9 +349,9 @@ function renderNewsFeed() {
   let list = newsState.articles;
   if (newsState.cat !== 'ALL') list = list.filter(a => a.category === newsState.cat);
   if (q) list = list.filter(a => (a.title + ' ' + a.snippet).toLowerCase().includes(q));
-  if (countEl) countEl.textContent = `${list.length} notizie`;
+  if (countEl) countEl.textContent = list.length ? `${list.length} notizie` : '';
   if (!list.length) {
-    feed.innerHTML = '<div class="yt-empty"><i class="fas fa-newspaper"></i> Nessuna notizia. Prova a cambiare categoria o sorgenti.</div>';
+    feed.innerHTML = '<div class="empty-note">Nessuna notizia con questi filtri. Scegli «Tutte» o accendi un\'altra fonte.</div>';
     return;
   }
   const loadedAt = Date.now() - 1000;
@@ -381,7 +381,7 @@ function renderMonitorPanel() {
   const interval = document.getElementById('news-interval');
   const speak = document.getElementById('news-speak');
   const srcChips = document.querySelectorAll('#news-sources input');
-  if (status) { status.textContent = cfg.enabled ? 'MONITOR ATTIVO' : 'MONITOR SPENTO'; status.className = cfg.enabled ? 'nws-status on' : 'nws-status'; }
+  if (status) { status.textContent = cfg.enabled ? 'Avvisi accesi' : ''; status.className = cfg.enabled ? 'nws-status on' : 'nws-status'; }
   if (toggle) toggle.checked = !!cfg.enabled;
   if (interval) interval.value = String(cfg.intervalMin || 10);
   if (speak) speak.checked = cfg.speak !== false;
@@ -394,14 +394,14 @@ function renderNewsLog() {
   if (!box) return;
   const log = getNewsLog();
   if (!log.length) {
-    box.innerHTML = '<div class="yt-empty">Nessuna segnalazione ancora. Quando il monitor trova novità, S.A.V.I.A ti avvisa.</div>';
+    box.innerHTML = '<div class="empty-note">Qui compaiono le notizie per cui Savia ti ha avvisato. Accendi «Avvisami delle notizie nuove» per riceverle.</div>';
     return;
   }
   box.innerHTML = log.map(l => `<div class="nws-log-item">
     <span class="nws-log-cat ${l.category === 'AI' ? 'ai' : 'tech'}">${esc(l.category)}</span>
     <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a>
     <span class="nws-log-time">${new Date(l.at).toLocaleTimeString('it-IT')}</span>
-  </div>`).join('') + '<div class="nws-log-clear"><button class="hud-action-btn" id="news-log-clear"><i class="fas fa-trash"></i> SVUOTA LOG</button></div>';
+  </div>`).join('') + '<div class="nws-log-clear"><button class="hud-action-btn" id="news-log-clear"><i class="fas fa-trash"></i> Svuota gli avvisi</button></div>';
   const clearBtn = box.querySelector('#news-log-clear');
   if (clearBtn) clearBtn.addEventListener('click', () => { clearNewsLog(); renderNewsLog(); });
 }
@@ -458,15 +458,15 @@ async function loadFeeds() {
   const statusDot = document.getElementById('news-status-dot');
   const statusText = document.getElementById('news-status-text');
   if (statusDot) statusDot.className = 'item-status checking';
-  if (statusText) statusText.textContent = 'Ricerco le ultime notizie...';
-  if (feed) feed.innerHTML = '<div class="yt-loading"><i class="fas fa-spinner fa-pulse"></i> Ricerca notizie…</div>';
+  if (statusText) statusText.textContent = 'Aggiorno…';
+  if (feed && !newsState.articles.length) feed.innerHTML = '<div class="empty-note">Carico le notizie…</div>';
   const res = await fetchFeed('ALL', newsState.sources);
   newsState.articles = res.articles;
   renderNewsFeed();
   if (statusDot) statusDot.className = 'item-status ' + (res.errors.length && !res.articles.length ? 'offline' : 'online');
   if (statusText) {
-    statusText.textContent = res.errors.length ? `Connesso (${res.articles.length} notizie, ${res.errors.length} sorgenti off)`
-      : `Connesso (${res.articles.length} notizie)`;
+    statusText.textContent = res.errors.length && !res.articles.length ? 'Nessuna fonte risponde: controlla la connessione.'
+      : res.errors.length ? `Una fonte non risponde: mostro le altre.` : '';
   }
 }
 

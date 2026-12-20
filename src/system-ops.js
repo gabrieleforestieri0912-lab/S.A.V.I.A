@@ -451,4 +451,4 @@ Quando l'utente chiede esplicitamente di preparare un ambiente di lavoro, usa lo
 
 // ── Init ─────────────────────────────────────────────────────────────
 
-addTickerEvent('sys', 'System Operations Controller caricato.');
+

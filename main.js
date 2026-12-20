@@ -56,6 +56,7 @@ ipcMain.handle('config-get', () => loadConfig());
 ipcMain.handle('config-set', (event, patch) => {
   const next = saveConfig(patch || {});
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'sttModel')) stt.setConfig({ model: next.sttModel });
+  if (patch && ['sttEngine', 'elevenLabsKey'].some(k => Object.prototype.hasOwnProperty.call(patch, k))) stt.setConfig(sttEngineConfig(next));
   return next;
 });
 
@@ -91,7 +92,12 @@ callServer.setConfig({
 });
 
 // Motore Whisper condiviso (voce in app + hotline)
-stt.setConfig({ cacheDir: hotlineCacheDir, model: loadConfig().sttModel });
+// riconoscimento: ElevenLabs (preciso, online) se c'è la chiave, altrimenti Whisper sul PC
+function sttEngineConfig(cfg) {
+  const engine = cfg.sttEngine === 'local' ? 'local' : (cfg.elevenLabsKey ? 'cloud' : 'local');
+  return { engine, elevenLabsKey: cfg.elevenLabsKey || '' };
+}
+stt.setConfig(Object.assign({ cacheDir: hotlineCacheDir, model: loadConfig().sttModel }, sttEngineConfig(loadConfig())));
 stt.setEventSink((payload) => {
   sendToAll('stt-event', payload);
   sendToAll('call-event', { type: 'stt', payload });

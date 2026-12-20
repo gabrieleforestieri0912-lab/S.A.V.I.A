@@ -62,6 +62,12 @@
   let responding = false;
   let speaking = false;
   let sttHint = '';
+  let wakeRequired = false;
+  let fallbackTimer = null;
+  document.addEventListener('savia-voice-settings', function (e) {
+    wakeRequired = !!(e.detail && e.detail.wakeRequired);
+    refreshHint();
+  });
   let micProblem = '';
   let lastShown = '';
 
@@ -92,10 +98,10 @@
     let warn = false;
     if (micProblem) { text = micProblem; warn = true; }
     else if (sttHint) { text = sttHint; warn = true; }
-    else if (s === 'wake_listen') text = 'Di\' «Savia» e poi la richiesta, anche tutto d\'un fiato.';
+    else if (s === 'wake_listen') text = wakeRequired ? 'Di\' «Savia» e poi la richiesta.' : 'Ti ascolto: chiedi pure, senza chiamarmi per nome.';
     else if (s === 'idle') text = 'Premi Spazio o clicca la sfera per parlare.';
     else if (s === 'capturing') text = '';
-    else if (s === 'speaking') text = 'Di\' «Savia» o «basta» per interrompere. Esc ferma.';
+    else if (s === 'speaking') text = 'Di\' «basta» per interrompermi. Esc ferma.';
     hintEl.textContent = text;
     hintEl.classList.toggle('warn', warn);
   }
@@ -126,6 +132,11 @@
     if (d.status === 'downloading') sttHint = 'Scarico il modello vocale' + (d.progress != null ? ' · ' + Math.round(d.progress) + '%' : '…') + ' (solo la prima volta)';
     else if (d.status === 'loading') sttHint = 'Preparo il riconoscimento vocale…';
     else if (d.status === 'error') sttHint = 'Riconoscimento vocale non pronto: ' + (d.message || 'errore');
+    else if (d.status === 'fallback') {
+      sttHint = 'Internet non risponde: per ora ascolto sul computer.';
+      clearTimeout(fallbackTimer);
+      fallbackTimer = setTimeout(function () { sttHint = ''; refreshHint(); }, 6000);
+    }
     else sttHint = '';
     refreshHint();
   });
@@ -267,7 +278,7 @@
   if (chip) chip.addEventListener('click', function () { if (window.saviaSettings) window.saviaSettings.open('ai'); });
 
   document.addEventListener('savia-tts-engine', function (e) {
-    const el = $('hud-voice-engine');
+    const el = null; // il nome della voce non si mostra
     if (el && e.detail) el.textContent = 'voce ' + e.detail.label;
   });
 

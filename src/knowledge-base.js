@@ -2,17 +2,19 @@
 // KNOWLEDGE BASE (RAG) — Semantic Document Search
 // ============================================================
 
+function docLabel(n) { return n === 1 ? '1 documento' : `${n} documenti`; }
+
 async function kbRefreshStatus() {
   try {
     const status = await window.electronAPI.kbStatus();
     const el = document.getElementById('kb-status-text');
-    if (el) el.textContent = status.success ? `${status.docCount} docs, ${status.chunkCount} chunks` : 'OFFLINE';
+    if (el) el.textContent = status.success ? docLabel(status.docCount) : 'Non disponibile';
     const docCount = document.getElementById('kb-doc-count');
-    if (docCount) docCount.textContent = `${status.docCount} docs`;
+    if (docCount) docCount.textContent = status.docCount ? docLabel(status.docCount) : '';
     const statDocs = document.getElementById('kb-stat-docs');
-    if (statDocs) statDocs.textContent = `${status.docCount} documents`;
+    if (statDocs) statDocs.textContent = docLabel(status.docCount);
     const statChunks = document.getElementById('kb-stat-chunks');
-    if (statChunks) statChunks.textContent = `${status.chunkCount} chunks indexed`;
+    if (statChunks) statChunks.textContent = '';
     return status;
   } catch { return { docCount: 0, chunkCount: 0 }; }
 }
@@ -26,19 +28,19 @@ async function kbIndexDirectory() {
     if (!res.success || !res.path) { if (btn) btn.disabled = false; return; }
     const dir = res.path;
 
-    addTickerEvent('kb', `Indexing directory: ${dir}`);
+    addTickerEvent('kb', `Leggo la cartella ${dir}…`);
     const result = await window.electronAPI.kbIndexDirectory(dir);
 
     if (result.success) {
-      addTickerEvent('kb', `Indexed ${result.success} files from ${dir} (${result.skipped} skipped, ${result.failed} failed)`);
+      addTickerEvent('kb', `Letti ${result.success} file da ${dir}.`);
     } else {
-      addTickerEvent('warn', `KB index failed: ${result.error}`);
+      addTickerEvent('warn', `Non riesco a leggere la cartella: ${result.error}`);
     }
 
     await kbRefreshStatus();
     await kbRenderDocumentList();
   } catch (e) {
-    addTickerEvent('warn', `KB error: ${e.message}`);
+    addTickerEvent('warn', `Conoscenza: ${e.message}`);
   }
   if (btn) btn.disabled = false;
 }
@@ -49,7 +51,7 @@ async function kbRenderDocumentList() {
   try {
     const res = await window.electronAPI.kbList();
     if (!res.success || !res.documents.length) {
-      list.innerHTML = '<div class="kb-empty">Nessun documento indicizzato.<br><br>Usa INDEX DIRECTORY per aggiungere documenti alla knowledge base.</div>';
+      list.innerHTML = '<div class="empty-note"><strong>Ancora nessun documento.</strong><br>Premi «Aggiungi una cartella» e scegli dove tieni appunti, progetti o PDF.</div>';
       return;
     }
     list.innerHTML = res.documents.map(d => `
@@ -57,9 +59,9 @@ async function kbRenderDocumentList() {
         <div class="kb-doc-icon">${getFileIcon(d.ext)}</div>
         <div class="kb-doc-info">
           <span class="kb-doc-name" title="${d.filepath}">${d.filename}</span>
-          <span class="kb-doc-meta">${d.chunks} chunks · ${formatSize(d.size)}</span>
+          <span class="kb-doc-meta">${formatSize(d.size)}</span>
         </div>
-        <button class="kb-doc-del" data-id="${d.id}" title="Remove"><i class="fas fa-times"></i></button>
+        <button class="kb-doc-del" data-id="${d.id}" title="Togli dalla conoscenza" aria-label="Togli ${d.filename} dalla conoscenza"><i class="fas fa-times"></i></button>
       </div>
     `).join('');
 
@@ -72,7 +74,7 @@ async function kbRenderDocumentList() {
       });
     });
   } catch {
-    list.innerHTML = '<div class="kb-empty">Error loading document list</div>';
+    list.innerHTML = '<div class="empty-note">Non riesco a caricare l\'elenco. Chiudi e riapri la pagina.</div>';
   }
 }
 
@@ -102,30 +104,30 @@ async function kbSearchInput(query) {
   if (!resultsEl) return;
 
   if (!query || query.length < 2) {
-    resultsEl.innerHTML = '<div class="kb-hint">Inserisci una query per cercare semanticamente nei documenti indicizzati.</div>';
+    resultsEl.innerHTML = '<div class="empty-note">Scrivi almeno due lettere: i risultati compaiono mentre scrivi.</div>';
     return;
   }
 
-  resultsEl.innerHTML = '<div class="kb-searching"><i class="fas fa-spinner fa-spin"></i> Cercando...</div>';
+  resultsEl.innerHTML = '<div class="empty-note">Cerco…</div>';
 
   try {
     const res = await window.electronAPI.kbSearch({ query, limit: 12 });
     if (!res.success || !res.results.length) {
-      resultsEl.innerHTML = '<div class="kb-empty">Nessun risultato trovato. Prova con termini diversi.</div>';
+      resultsEl.innerHTML = '<div class="empty-note">Niente di simile nei tuoi documenti. Prova a dirlo con altre parole.</div>';
       return;
     }
     resultsEl.innerHTML = res.results.map((r, i) => `
       <div class="kb-result-item" style="--i:${i}">
         <div class="kb-result-header">
           <span class="kb-result-file"><i class="fas fa-file"></i> ${r.filename}</span>
-          <span class="kb-result-score">${(r.score * 100).toFixed(0)}%</span>
+          
         </div>
         <div class="kb-result-text">${escapeHtml(r.text)}</div>
-        <div class="kb-result-meta">Linee ${r.startLine}-${r.endLine} · score: ${r.score.toFixed(4)}</div>
+        <div class="kb-result-meta">Righe ${r.startLine}–${r.endLine}</div>
       </div>
     `).join('');
   } catch (e) {
-    resultsEl.innerHTML = `<div class="kb-empty">Error: ${e.message}</div>`;
+    resultsEl.innerHTML = `<div class="empty-note">La ricerca non è riuscita: ${escapeHtml(e.message)}</div>`;
   }
 }
 

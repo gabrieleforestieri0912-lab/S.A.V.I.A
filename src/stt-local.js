@@ -49,6 +49,8 @@
   let inSpeech = false;
   let aboveMs = 0;
   let voicedMs = 0;
+  let voicedEnergy = 0;   // somma dell'energia dei pezzi con voce
+  let voicedChunks = 0;
   let silenceMs = 0;
   let utterMs = 0;
   let smoothLevel = 0;
@@ -98,6 +100,8 @@
     inSpeech = false;
     aboveMs = 0;
     voicedMs = 0;
+    voicedEnergy = 0;
+    voicedChunks = 0;
     silenceMs = 0;
     utterMs = 0;
   }
@@ -139,6 +143,8 @@
   async function finishUtterance(sampleRate) {
     const chunks = utterance;
     const voiced = voicedMs;
+    const voicedEnergyAtEnd = voicedEnergy;
+    const voicedChunksAtEnd = voicedChunks;
     const duration = utterMs;
     const early = spec && !spec.stale ? spec : null;
     spec = null;
@@ -149,11 +155,13 @@
     pending++;
     cb('onStatus', 'Trascrivo…');
     let text = '';
-    let meta = { durationMs: Math.round(duration), ms: 0, ok: true, early: !!early };
+    // rapporto voce/rumore: chi parla vicino al microfono sta molto sopra il fondo
+    const snr = voicedChunksAtEnd ? (voicedEnergyAtEnd / voicedChunksAtEnd) / Math.max(0.0008, noiseFloor) : 0;
+    let meta = { durationMs: Math.round(duration), ms: 0, ok: true, early: !!early, snr: Math.round(snr * 10) / 10 };
     try {
       // dopo l'inizio della trascrizione anticipata è arrivato solo silenzio: vale quella
       const r = early ? await early.promise : await window.electronAPI.sttTranscribe(floatToInt16(resampleTo16k(concat(chunks), sampleRate)));
-      if (r && r.ok) { text = (r.text || '').trim(); meta.ms = r.ms || 0; }
+      if (r && r.ok) { text = (r.text || '').trim(); meta.ms = r.ms || 0; meta.engine = r.engine; }
       else { meta.ok = false; meta.error = r && r.error; cb('onError', new Error((r && r.error) || 'trascrizione fallita')); }
     } catch (e) {
       meta.ok = false; meta.error = e.message;
@@ -208,6 +216,8 @@
     utterMs += durMs;
     if (rms > threshold * 0.6) { // isteresi: per restare "in voce" basta meno energia
       voicedMs += durMs;
+      voicedEnergy += rms;
+      voicedChunks++;
       silenceMs = 0;
       if (spec) { spec.stale = true; spec = null; }   // ha ripreso a parlare
     } else {

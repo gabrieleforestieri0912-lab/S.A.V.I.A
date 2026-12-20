@@ -280,7 +280,7 @@ async function initSystemInfo() {
   try {
     const info = await window.electronAPI.getSystemInfo();
     const cpu = String(info.cpuModel || '').replace(/\(R\)|\(TM\)|\d+th Gen|Intel|Core|CPU|Processor/gi, '').replace(/\s+/g, ' ').trim();
-    addTickerEvent('sys', `${info.hostname}: ${cpu}, ${info.cpuCores} core, ${info.totalMemGB} GB di RAM.`);
+    void cpu;
 
     if (svcCognitive) {
       const desc = svcCognitive.querySelector('.item-desc');

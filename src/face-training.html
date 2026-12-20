@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>S.A.V.I.A - Face Training</title>
+  <title>Riconoscimento del volto · S.A.V.I.A</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="style.css">
   <script src="lib/face-api.js"></script>
@@ -315,23 +315,23 @@
       .info-panel { width: 360px; }
     }
   </style>
+  <link rel="stylesheet" href="hud.css">
+  <link rel="stylesheet" href="pages.css">
 </head>
-<body>
+<body class="jarvis tool-page" data-page="face-training.html" data-own-window-buttons>
 
-  <header id="hud-header">
-    <div class="header-left">
-      <span class="system-status-indicator blink"></span>
-      <span class="system-title">S.A.V.I.A</span>
-      <span class="system-version">v4.0.0</span>
+  <header id="hud-top">
+    <div class="top-brand">
+      <span class="top-mark" aria-hidden="true"></span>
+      <span class="top-name">S.A.V.I.A</span>
+      <span class="top-page">Riconoscimento del volto</span>
     </div>
-    <div class="header-center">FACE_TRAINING // ADDESTRAMENTO_BIOMETRICO</div>
-    <div class="header-right">
-      <span id="clock-display" style="font-size:14px;">00:00:00</span>
-      <div class="window-controls">
-        <button class="win-btn" id="btn-minimize">&#9472;</button>
-        <button class="win-btn" id="btn-maximize">&#9633;</button>
-        <button class="win-btn" id="btn-close">&#10005;</button>
-      </div>
+    <div class="top-actions">
+      <button class="top-btn" data-open="index.html" type="button" title="Torna al nucleo" aria-label="Torna al nucleo"><i class="fas fa-atom"></i></button>
+      <span class="top-sep" aria-hidden="true"></span>
+      <button class="top-btn" id="btn-minimize" type="button" title="Riduci a icona" aria-label="Riduci a icona"><i class="fas fa-minus"></i></button>
+      <button class="top-btn" id="btn-maximize" type="button" title="Ingrandisci" aria-label="Ingrandisci"><i class="far fa-square"></i></button>
+      <button class="top-btn top-close" id="btn-close" type="button" title="Chiudi" aria-label="Chiudi"><i class="fas fa-xmark"></i></button>
     </div>
   </header>
 
@@ -349,24 +349,22 @@
         <span class="frame-corner bl"></span>
         <span class="frame-corner br"></span>
       </div>
-      <div style="font-size:9px;letter-spacing:2px;color:rgba(255,255,255,0.15);font-family:var(--font-hud);">
-        <i class="fas fa-fingerprint" style="margin-right:4px;"></i> TRAINING DATASET VOLTO
-      </div>
     </div>
 
     <div class="info-panel">
-      <div class="panel-title">◆ PIPELINE DI ADDESTRAMENTO</div>
+      <h1 class="page-title">Il tuo volto</h1>
+      <p class="page-sub">Savia impara il tuo viso per riconoscerti all'avvio. Guarda la telecamera e muovi appena la testa: bastano pochi secondi. Le foto restano su questo computer.</p>
 
       <div class="info-card">
         <div class="status-row">
           <span class="status-dot idle" id="statusDot"></span>
-          <span id="statusMsg">PROFILO NON REGISTRATO</span>
+          <span id="statusMsg">Volto non ancora registrato</span>
         </div>
       </div>
 
       <div class="info-card" style="gap: 6px;">
         <div class="bar-label">
-          <span>CAMPIONI RACCOLTI</span>
+          <span>Foto raccolte</span>
           <span id="samplePct">0/0</span>
         </div>
         <div class="progress-track">
@@ -376,7 +374,7 @@
 
       <div class="info-card" style="gap: 6px;">
         <div class="bar-label">
-          <span>QUALITA' FRAME</span>
+          <span>Qualità dell'immagine</span>
           <span id="qualityPct">0%</span>
         </div>
         <div class="progress-track">
@@ -387,8 +385,8 @@
       <div class="profile-state">
         <i class="fas fa-shield-alt shield-icon"></i>
         <div class="profile-info">
-          <div class="profile-name">PROFILO BIOMETRICO</div>
-          <div class="profile-value" id="profileState">NON REGISTRATO</div>
+          <div class="profile-name">Il tuo profilo</div>
+          <div class="profile-value" id="profileState">Non registrato</div>
         </div>
         <i class="fas fa-id-card" style="color:rgba(255,255,255,0.15);font-size:16px;"></i>
       </div>
@@ -396,26 +394,23 @@
       <div class="train-actions">
         <div class="row">
           <button class="hud-action-btn-primary" id="btnStart">
-            <i class="fas fa-camera"></i> AVVIA TRAINING
+            <i class="fas fa-camera"></i> Registra il volto
           </button>
         </div>
         <div class="row">
           <button class="hud-action-btn" id="btnReset">
-            <i class="fas fa-trash-alt"></i> RESET PROFILO
+            <i class="fas fa-trash-alt"></i> Cancella il profilo
           </button>
           <button class="hud-action-btn" id="btnDone">
-            <i class="fas fa-check"></i> FINE
+            <i class="fas fa-check"></i> Fatto
           </button>
         </div>
         <div class="train-hint">
-          Raccogli circa 12 frame del tuo volto. Muovi leggermente la testa tra un
-          campione e l'altro. I frame con punteggio basso e i valori anomali vengono
-          scartati automaticamente.
+          Le foto venute male vengono scartate da sole.
         </div>
       </div>
     </div>
 
-    <div class="hud-decoration">// FACE_TRAINING_v2 // ENROLL_OWNER // S.A.V.I.A</div>
 
   </main>
 
@@ -423,5 +418,6 @@
   <script src="face-training-page.js"></script>
   <script src="stt-local.js"></script>
   <script src="page-voice.js"></script>
+  <script src="page-chrome.js"></script>
 </body>
 </html>

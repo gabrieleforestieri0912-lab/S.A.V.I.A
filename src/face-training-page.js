@@ -49,16 +49,16 @@ document.getElementById('btn-close')?.addEventListener('click', () => window.ele
 function renderProfile() {
   const profile = FaceTraining.loadProfile();
   if (!profile) {
-    profileState.textContent = 'NON REGISTRATO';
+    profileState.textContent = 'Non registrato';
     profileState.style.color = 'var(--accent-gold)';
     return;
   }
-  profileState.textContent = `OWNER v${profile.version || 1} — ${profile.sampleCount || 1} CAMPIONI`;
+  profileState.textContent = `Registrato con ${profile.sampleCount || 1} foto`;
   profileState.style.color = '#00ff88';
 }
 
 function resetUI() {
-  setStatus('PRONTO AD ADDESTRARE', 'idle');
+  setStatus('Pronta a registrare il tuo volto', 'idle');
   setBar(sampleBar, 0);
   setBar(qualityBar, 0);
   samplePct.textContent = '0/' + ENROLL_COUNT;
@@ -113,17 +113,17 @@ async function runTraining() {
   startBtn.disabled = true;
 
   try {
-    setStatus('CARICAMENTO RETI NEURALI...', 'idle');
+    setStatus('Preparo il riconoscimento…', 'idle');
     await FaceTraining.loadModels();
 
-    setStatus('ACCENSIONE SENSORI OTTICI...', 'idle');
+    setStatus('Accendo la telecamera…', 'idle');
     await FaceTraining.startCamera(videoEl);
 
     overlay.width = videoEl.clientWidth || 480;
     overlay.height = videoEl.clientHeight || 360;
     const displaySize = { width: overlay.width, height: overlay.height };
 
-    setStatus('INQUADRA IL VOLTO NEL RILEVATORE', 'scanning');
+    setStatus('Metti il viso dentro il riquadro', 'scanning');
     setBar(sampleBar, 0);
     samplePct.textContent = '0/' + ENROLL_COUNT;
 
@@ -136,9 +136,9 @@ async function runTraining() {
         const q = setBar(qualityBar, quality);
         qualityPct.textContent = q + '%';
         if (status === 'searching') {
-          setStatus('CERCO UN VOLTO VALIDO...', 'scanning');
+          setStatus('Non ti vedo bene: avvicinati alla luce', 'scanning');
         } else {
-          setStatus('CATTURA CAMPIONE...', 'scanning');
+          setStatus('Scatto…', 'scanning');
         }
       }
     });
@@ -147,12 +147,12 @@ async function runTraining() {
     FaceTraining.saveProfile(profile);
 
     clearOverlay();
-    setStatus('TRAINING COMPLETATO. PROFILO SALVATO.', 'success');
+    setStatus('Fatto: ora Savia ti riconosce.', 'success');
     setBar(sampleBar, 1);
     renderProfile();
   } catch (e) {
     console.error(e);
-    setStatus('ERRORE TRAINING: ' + (e.message || e), 'error');
+    setStatus('Registrazione non riuscita: ' + (e.message || e), 'error');
   } finally {
     FaceTraining.stopCamera(videoEl);
     training = false;

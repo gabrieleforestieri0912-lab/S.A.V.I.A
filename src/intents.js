@@ -247,6 +247,14 @@ const ARTICLE = /^(?:(?:il|lo|la|i|gli|le|un|uno|una)\s+|(?:l'|un')\s*)/;
     [/^(a )?schermo intero$/, 'fullscreen', ''],
     [/^(zoom avanti|ingrandisci il testo|aumenta lo zoom)$/, 'zoom_in', ''],
     [/^(zoom indietro|riduci il testo|diminuisci lo zoom)$/, 'zoom_out', ''],
+    [/^(torna indietro|pagina precedente|indietro di una pagina|vai indietro)$/, 'back', ''],
+    [/^(vai avanti di una pagina|pagina successiva|vai avanti)$/, 'forward', ''],
+    [/^(scorri|scendi)( giù| giu| in basso| sotto| la pagina)?$|^scorri (la pagina )?(giù|giu|in basso)$|^vai giù$/, 'scroll_down', ''],
+    [/^(scorri|sali)( su| in alto| sopra)$|^scorri (la pagina )?(su|in alto)$|^vai su$/, 'scroll_up', ''],
+    [/^(vai|torna) (in cima|all'inizio)( della pagina)?$/, 'top', ''],
+    [/^vai (in fondo|alla fine)( della pagina)?$/, 'bottom', ''],
+    [/^(vai alla |apri la )?barra degli indirizzi$/, 'address_bar', ''],
+    [/^(apri una )?nuova finestra$/, 'new_window', ''],
     [/^(trova|cerca) (nella|in questa) pagina$/, 'find', '']
   ];
 
@@ -377,8 +385,31 @@ const ARTICLE = /^(?:(?:il|lo|la|i|gli|le|un|uno|una)\s+|(?:l'|un')\s*)/;
       const combo = spokenCombo(m[1]);
       if (combo) return { steps: [step('keys', { combo }, combo)], say: '' };
     }
-    if ((m = clean(text).match(/^(?:digita|detta|scrivi qui|scrivi nella finestra|scrivi:)\s*:?\s*(.+)$/i)) || (m = clean(text).match(/^scrivi\s+"(.+)"$/i))) {
+
+    // ── dentro la finestra (browser e app): premere, scrivere nei campi, leggere ──
+    if ((m = t.match(/^(?:clicca|clicca|click|clic|premi|tocca|schiaccia|seleziona|spunta|attiva la casella)(?: su| sul| sulla| sullo| sui| sulle| il| la| lo| l'| il pulsante| il bottone| il tasto| il link| la voce| la scheda| la casella)*\s+(.+)$/))) {
+      const target = m[1].replace(/^(pulsante|bottone|tasto|link|voce|scheda|casella)\s+/, '').replace(/^["«]|["»]$/g, '').trim();
+      if (target) return { steps: [step('ui_click', { name: target }, 'Premo ' + target)], say: '' };
+    }
+    const orig = clean(text).replace(/^(ok|okay|ehi|ei|hey|savia|sabia)[,\s]+/i, '');
+    if ((m = orig.match(/^(?:scrivi|digita|inserisci|metti)\s+(.+?)\s+(?:nel|nella|nello|in|sul|sulla)\s+(?:campo|casella|barra|riquadro|spazio|box)(?:\s+(?:di|del|della|dello|per))?\s+(.+)$/i))) {
+      return { steps: [step('ui_type', { field: m[2].replace(/[.!?]+$/, ''), text: m[1].replace(/^["«]|["»]$/g, '') }, 'Scrivo')], say: '' };
+    }
+    if ((m = orig.match(/^(?:scrivi|digita|inserisci)\s+(.+?)\s+(?:nella|nel)\s+(ricerca|barra di ricerca|barra degli indirizzi)$/i))) {
+      return { steps: [step('ui_type', { field: /indirizzi/i.test(m[2]) ? 'indirizzo' : 'cerca', text: m[1] }, 'Scrivo')], say: '' };
+    }
+    if ((m = orig.match(/^(?:digita|detta|scrivi qui|scrivi nella finestra|scrivi:)\s*:?\s*(.+)$/i)) || (m = orig.match(/^scrivi\s+"(.+)"$/i))) {
       return { steps: [step('type', { text: m[1].replace(/^"|"$/g, '') }, 'Scrivo')], say: '' };
+    }
+    // "scrivi ciao a tutti" scrive; "scrivi una mail a Mario…" la compone l'AI
+    if ((m = orig.match(/^scrivi\s+(.+)$/i)) && !/^(una|un|uno|un'|due|tre|delle|dei|degli|la|il|lo|le|i|gli|a|ad|al|alla|ai|per|mi|ti|ci|me|te)\b|^(mail|e-?mail|lettera|messaggio|post|testo|poesia|storia|codice|funzione|programma|script|articolo|riassunto|risposta|bozza)\b/i.test(m[1])) {
+      return { steps: [step('type', { text: m[1] }, 'Scrivo')], say: '' };
+    }
+    if (/^(leggi|leggimi|leggici)( il testo| quello che c'è scritto)?( (in|su|di) )?( ?(la|questa|sta) (pagina|finestra|schermata)| il sito| la mail| l'articolo)?$|^cosa c'è scritto( qui| in questa pagina| sulla pagina)?$/.test(t) && !/^leggi$/.test(t)) {
+      return { steps: [step('ui_read', {}, 'Leggo')] };
+    }
+    if (/^(cosa posso (cliccare|premere|fare qui)|elenca i (pulsanti|comandi|link)|quali (pulsanti|link|campi) ci sono( qui)?|che (pulsanti|link) ci sono( qui)?)$/.test(t)) {
+      return { steps: [step('ui_elements', {}, 'Elementi')] };
     }
 
     // ── timer ──
@@ -515,7 +546,7 @@ const ARTICLE = /^(?:(?:il|lo|la|i|gli|le|un|uno|una)\s+|(?:l'|un')\s*)/;
     let say = plan.say !== undefined && ok && !errors.length ? plan.say : says.join(' ');
     if (errors.length) say = (say ? say + ' ' : '') + errors.join(' ');
     if (cancelled) say = 'Annullato.';
-    const informative = plan.steps.some(s => (s.local && /^(Ora|Data|Batteria)$/.test(s.label)) || s.action === 'look_screen' ||
+    const informative = plan.steps.some(s => (s.local && /^(Ora|Data|Batteria)$/.test(s.label)) || s.action === 'look_screen' || s.action === 'ui_read' || s.action === 'ui_elements' ||
       ((s.action === 'volume' || s.action === 'brightness') && s.args.op === 'get') || s.action === 'search_files');
     return { handled: true, ok, cancelled, informative, say: say || (ok ? 'Fatto.' : ''), results: plan.listResults || plan.openFirst ? results : null, ms: Math.round(performance.now() - t0) };
   }
@@ -526,7 +557,8 @@ const ARTICLE = /^(?:(?:il|lo|la|i|gli|le|un|uno|una)\s+|(?:l'|un')\s*)/;
       'apri Spotify', 'chiudi Chrome', 'passa a Visual Studio Code', 'volume al 30', 'abbassa il volume',
       'metti in pausa', 'canzone successiva', 'cerca il file preventivo', 'apri la cartella download',
       'cerca su YouTube musica lofi', 'fai uno screenshot', 'cosa c\'è sullo schermo', 'timer 10 minuti',
-      'blocca il PC', 'mostra il desktop', 'impostazioni del Wi-Fi', 'luminosità al 60', 'digita ciao a tutti'
+      'blocca il PC', 'mostra il desktop', 'impostazioni del Wi-Fi', 'luminosità al 60', 'scrivi ciao a tutti',
+      'clicca su Accedi', 'scrivi mario@gmail.com nel campo email', 'leggi la pagina', 'scorri giù', 'torna indietro'
     ],
     timers: () => timers.map(t => ({ label: t.label, end: t.end }))
   };

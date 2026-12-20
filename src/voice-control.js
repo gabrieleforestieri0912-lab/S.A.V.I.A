@@ -7,8 +7,10 @@
  *
  * Stati:  idle → wake_listen → (wake_heard) → capturing → processing → speaking
  *
- *  - parola d'attivazione "Savia" riconosciuta in modo tollerante
- *    (Whisper la scrive "Sabia", "Salvia", "Savvia"…)
+ *  - senza parola d'attivazione (predefinito): ogni richiesta detta vicino al
+ *    microfono viene eseguita; si scartano chiacchiere, TV e frasi lontane
+ *  - con parola d'attivazione: "Savia" riconosciuta in modo tollerante
+ *    (la trascrizione la scrive "Sabia", "Salvia", "Savvia"…)
  *  - "Hey Savia, che ore sono?" in un'unica frase, oppure "Savia" → bip → comando
  *  - conversazione continua: dopo ogni risposta resta in ascolto qualche
  *    secondo senza bisogno della parola d'attivazione
@@ -30,6 +32,7 @@ let voiceState = VoiceState.IDLE;
 let wakeActive = false;        // ascolto continuo della parola d'attivazione
 let continuousMode = true;     // finestra di ascolto dopo ogni risposta
 let bargeInEnabled = true;     // interruzione a voce mentre SAVIA parla
+let wakeRequired = false;      // serve dire "Savia" prima di ogni comando?
 let voiceControlInitialized = false;
 
 const COMMAND_TIMEOUT_MS = 8000;   // attesa del comando dopo "Savia"
@@ -98,7 +101,7 @@ function editDistance(a, b) {
 
 // Varianti che Whisper scrive per "Savia". Le parole italiane comuni vicine
 // ("savio", "stavia", "salvia") non contano, se non in testa alla frase.
-const WAKE_EXACT = new Set(['savia', 'sabia', 'xavia', 'zavia', 'savvia', 'saviah', 'savja']);
+const WAKE_EXACT = new Set(['savia', 'sabia', 'xavia', 'zavia', 'savvia', 'saviah', 'savja', 'savya']);
 const WAKE_AT_START = new Set(['salvia', 'sabbia', 'savya', 'sawia', 'saviaa', 'saavia']);
 
 function isWakeToken(tok, atStart) {
@@ -164,6 +167,19 @@ function isFragment(text) {
   if (window.saviaConfirm && window.saviaConfirm.pending() && window.saviaConfirm.parseAnswer(text) !== null) return false;
   if (window.SaviaIntents && window.SaviaIntents.parse(text)) return false;
   return true;
+}
+
+// ── Senza "Savia": cosa è una richiesta rivolta a SAVIA ──────────────
+// voce almeno così sopra il rumore di fondo = chi parla è vicino al microfono
+const NEAR_SNR = 5;
+const REQUEST_START = /^(apri|aprimi|chiudi|cerca|cercami|trova|trovami|scrivi|scrivimi|digita|metti|mettimi|mostra|mostrami|fammi|dimmi|spiegami|leggi|leggimi|riassumi|traduci|calcola|crea|manda|mandami|invia|prenota|ricordami|imposta|attiva|disattiva|accendi|spegni|alza|abbassa|aumenta|diminuisci|avvia|lancia|esegui|clicca|premi|vai|passa|torna|scorri|copia|incolla|salva|aggiungi|elimina|cancella|rimuovi|sposta|rinomina|controlla|verifica|organizza|pianifica|programma|prepara|compila|inserisci|seleziona|scarica|installa|aggiorna|riproduci|ferma|pausa|riprendi|blocca|svuota|svegliami|avvisami|riduci|ingrandisci|ritaglia|fai|guarda|ascolta|chiama|rispondi|che|cosa|come|quando|dove|perch[eé]|chi|quale|quali|quanto|quanti|quanta|quante|qual|puoi|potresti|riesci|sai|hai|ho bisogno|vorrei|voglio|mi serve|mi servono|aiutami|ciao savia)\b/i;
+
+function isDirected(text, meta) {
+  if (isNoise(text) || isFragment(text)) return false;
+  if (meta && meta.snr && meta.snr < NEAR_SNR) return false;
+  if (window.SaviaIntents && window.SaviaIntents.parse(text)) return true;
+  const t = normalizeText(text);
+  return REQUEST_START.test(t) || /\?\s*$/.test(String(text).trim());
 }
 
 function isNoise(text) {
@@ -377,7 +393,16 @@ function handleUtterance(text, meta) {
   }
 
   if (voiceState === VoiceState.WAKE_LISTEN) {
-    if (!wake) { vcEmit('savia-voice-heard', { text, accepted: false }); return; }
+    if (!wake) {
+      // senza parola d'attivazione: le richieste dette vicino al microfono partono subito
+      if (!wakeRequired && isDirected(text, meta)) {
+        vcEmit('savia-voice-heard', { text, accepted: true });
+        processVoiceCommand(text);
+        return;
+      }
+      vcEmit('savia-voice-heard', { text, accepted: false });
+      return;
+    }
     if (window.electronAPI && typeof window.electronAPI.revealWindow === 'function') window.electronAPI.revealWindow();
     if (wake.command) {
       vcEmit('savia-voice-heard', { text: wake.command, accepted: true });
@@ -566,7 +591,7 @@ function updateWakeUI() {
   setIndicator(vcContinuousToggle, continuousMode);
   setIndicator(vcBargeToggle, bargeInEnabled);
   if (vcWakeIndicator) vcWakeIndicator.classList.toggle('active', wakeActive);
-  vcEmit('savia-voice-settings', { wakeActive, continuousMode, bargeInEnabled });
+  vcEmit('savia-voice-settings', { wakeActive, continuousMode, bargeInEnabled, wakeRequired });
 }
 
 function toggleWake(force) {
@@ -602,9 +627,18 @@ function toggleBargeIn(force) {
   return bargeInEnabled;
 }
 
+function toggleWakeRequired(force) {
+  wakeRequired = typeof force === 'boolean' ? force : !wakeRequired;
+  try { localStorage.setItem('vc-wake-required', String(wakeRequired)); } catch (e) { /* ignore */ }
+  updateWakeUI();
+  return wakeRequired;
+}
+
 window.saviaVoice = {
   state: () => voiceState,
-  settings: () => ({ wakeActive, continuousMode, bargeInEnabled, supported: voiceSupported }),
+  settings: () => ({ wakeActive, continuousMode, bargeInEnabled, wakeRequired, supported: voiceSupported }),
+  toggleWakeRequired,
+  _isDirected: isDirected,
   toggleWake, toggleContinuous, toggleBargeIn,
   pushToTalk: pushToTalkOnce,
   // ascolta subito (senza alternare come il pulsante): usato dalla barra rapida
@@ -630,6 +664,7 @@ function initVoiceControl() {
     continuousMode = localStorage.getItem('vc-continuous') !== 'false';
     wakeActive = localStorage.getItem('vc-wake') !== 'false';
     bargeInEnabled = localStorage.getItem('vc-barge') !== 'false';
+    wakeRequired = localStorage.getItem('vc-wake-required') === 'true';
   } catch (e) { /* default */ }
 
   const click = () => { if (typeof playAudio === 'function' && typeof audioClick !== 'undefined') playAudio(audioClick); };
@@ -660,7 +695,7 @@ function initVoiceControl() {
 
   if (wakeActive) {
     startWakeListener();
-    vcLog('sys', 'Controllo vocale attivo. Di\' "Hey Savia" oppure clicca il globo.');
+    vcLog('sys', 'Controllo vocale attivo.');
   }
 
   // Cambio dispositivi audio (cuffie collegate/scollegate): riapri il microfono

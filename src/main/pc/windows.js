@@ -259,6 +259,231 @@ class PsHost {
   }
 }
 
+// ── UI Automation: pulsanti, link e campi di qualunque finestra (anche le pagine web) ──
+const UIA_CS = String.raw`
+using System;
+using System.Text;
+using System.Collections.Generic;
+using System.Windows.Automation;
+using System.Runtime.InteropServices;
+
+public static class SaviaUia {
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
+
+  static readonly ControlType[] Clickable = {
+    ControlType.Button, ControlType.Hyperlink, ControlType.CheckBox, ControlType.RadioButton, ControlType.MenuItem,
+    ControlType.TabItem, ControlType.ListItem, ControlType.SplitButton, ControlType.TreeItem, ControlType.ComboBox
+  };
+  static readonly ControlType[] Fields = { ControlType.Edit, ControlType.ComboBox, ControlType.Document };
+
+  static Condition AnyOf(ControlType[] types) {
+    var list = new List<Condition>();
+    foreach (var t in types) list.Add(new PropertyCondition(AutomationElement.ControlTypeProperty, t));
+    return new OrCondition(list.ToArray());
+  }
+
+  static string Clean(string s) { return (s ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim(); }
+  static string Norm(string s) {
+    s = Clean(s).ToLowerInvariant().Normalize(NormalizationForm.FormD);
+    var sb = new StringBuilder();
+    foreach (char c in s) {
+      var cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c);
+      if (cat == System.Globalization.UnicodeCategory.NonSpacingMark) continue;
+      sb.Append(char.IsLetterOrDigit(c) ? c : ' ');
+    }
+    return System.Text.RegularExpressions.Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
+  }
+
+  // quanto il nome di un elemento corrisponde a ciò che l'utente ha detto
+  static int Score(string query, string name) {
+    string q = Norm(query), n = Norm(name);
+    if (q.Length == 0 || n.Length == 0) return 0;
+    if (q == n) return 100;
+    if (n.StartsWith(q + " ") || n.StartsWith(q)) return 88;
+    if ((" " + n + " ").Contains(" " + q + " ")) return 80;
+    if (n.Contains(q)) return 70;
+    var qw = q.Split(' ');
+    int hit = 0;
+    foreach (var w in qw) if (w.Length > 1 && (" " + n + " ").Contains(" " + w)) hit++;
+    if (hit == qw.Length) return 65;
+    if (qw.Length > 1 && hit * 2 >= qw.Length) return 50;
+    return 0;
+  }
+
+  static string NameOf(AutomationElement e) {
+    try {
+      var c = e.Current;
+      string n = Clean(c.Name);
+      if (n.Length == 0) n = Clean(c.HelpText);
+      if (n.Length == 0) {
+        object v;
+        if (e.TryGetCurrentPattern(ValuePattern.Pattern, out v)) n = Clean(((ValuePattern)v).Current.Value);
+      }
+      return n.Length > 120 ? n.Substring(0, 120) : n;
+    } catch { return ""; }
+  }
+
+  static bool Visible(AutomationElement e) {
+    try { var c = e.Current; return !c.IsOffscreen && c.IsEnabled && !c.BoundingRectangle.IsEmpty; } catch { return false; }
+  }
+
+  // i browser preparano il contenuto per l'accessibilità solo alla prima richiesta: si aspetta un istante
+  static void Warm(AutomationElement root) {
+    try {
+      var docs = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+      bool empty = docs.Count == 0;
+      foreach (AutomationElement d in docs) if (d.FindFirst(TreeScope.Children, Condition.TrueCondition) == null) empty = true;
+      if (empty) System.Threading.Thread.Sleep(450);
+    } catch { }
+  }
+
+  static string Kind(ControlType t) {
+    if (t == ControlType.Button || t == ControlType.SplitButton) return "pulsante";
+    if (t == ControlType.Hyperlink) return "link";
+    if (t == ControlType.Edit || t == ControlType.Document) return "campo";
+    if (t == ControlType.ComboBox) return "menu";
+    if (t == ControlType.CheckBox) return "casella";
+    if (t == ControlType.RadioButton) return "opzione";
+    if (t == ControlType.MenuItem) return "voce di menu";
+    if (t == ControlType.TabItem) return "scheda";
+    return "elemento";
+  }
+
+  // elenco di ciò che si può usare nella finestra (per l'AI): tipo \t nome
+  public static string List(long hwnd, int max) {
+    var root = AutomationElement.FromHandle(new IntPtr(hwnd));
+    Warm(root);
+    var cond = new OrCondition(AnyOf(Clickable), AnyOf(Fields));
+    // prima il contenuto (la pagina web), poi i comandi della finestra
+    var ordered = new List<AutomationElement>();
+    foreach (AutomationElement d in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document)))
+      foreach (AutomationElement x in d.FindAll(TreeScope.Descendants, cond)) ordered.Add(x);
+    foreach (AutomationElement x in root.FindAll(TreeScope.Descendants, cond)) ordered.Add(x);
+    var sb = new StringBuilder();
+    var seen = new HashSet<string>();
+    int n = 0;
+    foreach (AutomationElement e in ordered) {
+      if (n >= max) break;
+      if (!Visible(e)) continue;
+      string name = NameOf(e);
+      var t = e.Current.ControlType;
+      if (name.Length == 0 && t != ControlType.Edit) continue;
+      string key = Kind(t) + "|" + name;
+      if (!seen.Add(key)) continue;
+      sb.Append(Kind(t)).Append('\t').Append(name).Append('\n');
+      n++;
+    }
+    return sb.ToString();
+  }
+
+  static AutomationElement Find(long hwnd, string query, ControlType[] types, out int best) {
+    var root = AutomationElement.FromHandle(new IntPtr(hwnd));
+    Warm(root);
+    var all = root.FindAll(TreeScope.Descendants, AnyOf(types));
+    AutomationElement found = null;
+    best = 0;
+    foreach (AutomationElement e in all) {
+      if (!Visible(e)) continue;
+      int s = Score(query, NameOf(e));
+      // a parità, vincono i pulsanti e i link sugli elementi generici
+      var t = e.Current.ControlType;
+      if (s > 0 && (t == ControlType.Button || t == ControlType.Hyperlink)) s += 2;
+      if (s > best) { best = s; found = e; }
+    }
+    return found;
+  }
+
+  static void MouseClick(AutomationElement e) {
+    System.Windows.Point p;
+    if (!e.TryGetClickablePoint(out p)) {
+      var r = e.Current.BoundingRectangle;
+      p = new System.Windows.Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
+    }
+    SetCursorPos((int)p.X, (int)p.Y);
+    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+    mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+  }
+
+  // preme l'elemento più simile a "query": restituisce tipo \t nome, oppure vuoto
+  public static string Click(long hwnd, string query, bool allowMouse) {
+    int best;
+    var e = Find(hwnd, query, Clickable, out best);
+    if (e == null || best < 50) return "";
+    string label = Kind(e.Current.ControlType) + "\t" + NameOf(e);
+    object p;
+    try {
+      if (e.TryGetCurrentPattern(InvokePattern.Pattern, out p)) { ((InvokePattern)p).Invoke(); return label; }
+      if (e.TryGetCurrentPattern(TogglePattern.Pattern, out p)) { ((TogglePattern)p).Toggle(); return label; }
+      if (e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) { ((SelectionItemPattern)p).Select(); return label; }
+      if (e.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p)) { ((ExpandCollapsePattern)p).Expand(); return label; }
+    } catch { }
+    if (!allowMouse) return "NEEDFRONT\t" + label;
+    MouseClick(e);
+    return label;
+  }
+
+  // scrive nel campo più simile a "query" (o nel primo visibile): direttamente se il campo lo consente,
+  // altrimenti ci mette il cursore e lascia la digitazione al chiamante ("focus")
+  public static string SetField(long hwnd, string query, string text, bool replace) {
+    AutomationElement e = null;
+    int best = 0;
+    if (!string.IsNullOrEmpty(query)) e = Find(hwnd, query, Fields, out best);
+    if (e == null || (!string.IsNullOrEmpty(query) && best < 50)) {
+      if (!string.IsNullOrEmpty(query)) return "";
+      var root = AutomationElement.FromHandle(new IntPtr(hwnd));
+      foreach (AutomationElement x in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))) {
+        if (Visible(x)) { e = x; break; }
+      }
+      if (e == null) return "";
+    }
+    string label = Kind(e.Current.ControlType) + "\t" + NameOf(e);
+    object vp;
+    if (text != null && e.TryGetCurrentPattern(ValuePattern.Pattern, out vp) && !((ValuePattern)vp).Current.IsReadOnly) {
+      try {
+        try { e.SetFocus(); } catch { }
+        var v = (ValuePattern)vp;
+        v.SetValue(replace ? text : (v.Current.Value ?? "") + text);
+        return "set\t" + label;
+      } catch { }
+    }
+    try { e.SetFocus(); } catch { return "NEEDFRONT\t" + label; }
+    return "focus\t" + label;
+  }
+
+  // testo leggibile della finestra (la pagina, per i browser)
+  public static string Read(long hwnd, int max) {
+    var root = AutomationElement.FromHandle(new IntPtr(hwnd));
+    Warm(root);
+    var docs = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+    foreach (AutomationElement d in docs) {
+      object p;
+      if (d.TryGetCurrentPattern(TextPattern.Pattern, out p)) {
+        string t = ((TextPattern)p).DocumentRange.GetText(max);
+        if (!string.IsNullOrEmpty(t) && t.Trim().Length > 20) return t;
+      }
+    }
+    var sb = new StringBuilder();
+    foreach (AutomationElement e in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))) {
+      string n = Clean(e.Current.Name);
+      if (n.Length == 0) continue;
+      sb.Append(n).Append('\n');
+      if (sb.Length > max) break;
+    }
+    return sb.ToString();
+  }
+}
+`;
+
+let uiaReady = null;
+function ensureUia() {
+  if (!uiaReady) {
+    uiaReady = ps.run("$global:__uia = @'\n" + UIA_CS + "\n'@\nif (-not ('SaviaUia' -as [type])) { Add-Type -TypeDefinition $__uia -Language CSharp -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase }", 30000)
+      .catch((e) => { uiaReady = null; throw e; });
+  }
+  return uiaReady;
+}
+
 const ps = new PsHost();
 const shellHost = new PsHost({ native: false });
 const psq = (s) => "'" + String(s).replace(/'/g, "''") + "'";
@@ -473,6 +698,32 @@ $r`, 6000);
     await this.focus(lastExternal).catch(() => {});
     await sleep(140);
     return lastExternal;
+  },
+
+  // ── comandi dentro le finestre (UI Automation) ──
+  async uiList(w, max) {
+    await ensureUia();
+    const out = await ps.run(`[SaviaUia]::List(${w.id}, ${max || 80})`, 20000);
+    return out.split('\n').map(l => l.split('\t')).filter(p => p.length === 2).map(([kind, name]) => ({ kind, name: name.trim() }));
+  },
+  async uiClick(w, query, allowMouse) {
+    await ensureUia();
+    const out = await ps.run(`[SaviaUia]::Click(${w.id}, ${psq(query)}, $${!!allowMouse})`, 20000);
+    if (!out) return null;
+    const parts = out.split('\t');
+    if (parts[0] === 'NEEDFRONT') return { needFront: true, kind: parts[1], name: (parts[2] || '').trim() };
+    return { kind: parts[0], name: (parts[1] || '').trim() };
+  },
+  async uiSetField(w, query, text, replace) {
+    await ensureUia();
+    const out = await ps.run(`[SaviaUia]::SetField(${w.id}, ${psq(query || '')}, ${text == null ? '$null' : psq(text)}, $${replace !== false})`, 20000);
+    if (!out) return null;
+    const [mode, kind, name] = out.split('\t');
+    return { mode, kind, name: (name || '').trim() };
+  },
+  async uiRead(w, max) {
+    await ensureUia();
+    return ps.run(`[SaviaUia]::Read(${w.id}, ${max || 8000})`, 25000);
   },
 
   _ps: ps

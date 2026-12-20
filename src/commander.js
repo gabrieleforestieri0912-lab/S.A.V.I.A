@@ -116,10 +116,10 @@
 
   // ── xterm Theme ────────────────────────────────────────────────────
   const termTheme = {
-    background: '#0a0c12',
-    foreground: '#c4d1f5',
-    cursor: '#00f3ff',
-    cursorAccent: '#0a0c12',
+    background: '#050302',
+    foreground: '#f6dfb8',
+    cursor: '#ffc552',
+    cursorAccent: '#050302',
     selectionBackground: 'rgba(255, 171, 46, 0.2)',
     black: '#1e2130',
     red: '#ff3c3c',
@@ -264,11 +264,11 @@
     const header = document.createElement('div');
     header.className = 'pane-header';
     header.innerHTML = `
-      <span class="pane-header-title">${tab.name} // ${paneIdCounter}</span>
+      <span class="pane-header-title">${tab.name}</span>
       <div class="pane-header-actions">
-        <button class="pane-action-btn" data-action="split-h" title="Split Horizontal"><i class="fas fa-arrows-alt-h"></i></button>
-        <button class="pane-action-btn" data-action="split-v" title="Split Vertical"><i class="fas fa-arrows-alt-v"></i></button>
-        <button class="pane-action-btn" data-action="close" title="Close Pane"><i class="fas fa-times"></i></button>
+        <button class="pane-action-btn" data-action="split-h" title="Dividi in verticale"><i class="fas fa-arrows-alt-h"></i></button>
+        <button class="pane-action-btn" data-action="split-v" title="Dividi in orizzontale"><i class="fas fa-arrows-alt-v"></i></button>
+        <button class="pane-action-btn" data-action="close" title="Chiudi questo riquadro"><i class="fas fa-times"></i></button>
       </div>
     `;
 
@@ -366,7 +366,7 @@
       pane.shellId = result.shellId || preferredShell || 'default';
       if (pane.container) {
         const title = pane.container.querySelector('.pane-header-title');
-        if (title) title.textContent = (result.shellId || 'shell') + ' // ' + pane.id;
+        if (title) title.textContent = result.shellId || 'shell';
       }
 
       // Write handler: xterm -> PTY

@@ -101,10 +101,46 @@
     navigator.mediaDevices.addEventListener('devicechange', () => { if (open) refreshMics(); });
   }
 
+  const engineOpts = Array.from(document.querySelectorAll('[data-stt-engine]'));
+  const modelRow = $('set-stt-model-row');
+  const wakeReqBtn = $('vc-wake-required-toggle');
+
+  function showEngine(preferred) {
+    engineOpts.forEach(function (b) { b.setAttribute('aria-checked', String(b.dataset.sttEngine === preferred)); });
+    if (modelRow) modelRow.hidden = preferred !== 'local';
+  }
+  engineOpts.forEach(function (b) {
+    b.addEventListener('click', async function () {
+      if (!api.configSet) return;
+      showEngine(b.dataset.sttEngine);
+      try { await api.configSet({ sttEngine: b.dataset.sttEngine }); } catch (e) { /* lo stato lo dirà */ }
+      refreshStt();
+    });
+    b.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const next = engineOpts[(engineOpts.indexOf(b) + 1) % engineOpts.length];
+      next.focus(); next.click();
+    });
+  });
+
+  function showWakeRequired() {
+    if (!wakeReqBtn || !window.saviaVoice) return;
+    const on = !!window.saviaVoice.settings().wakeRequired;
+    wakeReqBtn.classList.toggle('active', on);
+    wakeReqBtn.setAttribute('aria-pressed', String(on));
+  }
+  if (wakeReqBtn) wakeReqBtn.addEventListener('click', function () {
+    if (window.saviaVoice && window.saviaVoice.toggleWakeRequired) window.saviaVoice.toggleWakeRequired();
+    showWakeRequired();
+  });
+
   async function refreshStt() {
     if (!api.sttStatus) { setStatus(sttStatus, 'Riconoscimento vocale non disponibile in questa finestra.', 'bad'); return; }
+    showWakeRequired();
     try {
       const s = await api.sttStatus();
+      showEngine(s.preferred === 'cloud' ? 'cloud' : 'local');
       if (sttSel && s.model) {
         if (!Array.from(sttSel.options).some(o => o.value === s.model)) {
           const opt = document.createElement('option');
@@ -115,12 +151,16 @@
       }
       const v = window.saviaVoice ? window.saviaVoice.settings() : {};
       const mic = window.LocalSTT && window.LocalSTT.isRunning();
-      if (sttBusy) setStatus(sttStatus, sttBusy, 'warn');
+      const how = v.wakeRequired ? 'Inizia la frase con «Savia».' : 'Parlale e basta, senza chiamarla per nome.';
+      if (s.preferred === 'cloud' && s.cloudBlocked) {
+        setStatus(sttStatus, (/chiave/.test(s.cloudBlocked) ? 'Per l\'ascolto preciso serve la chiave ElevenLabs (qui sotto, in «Voce di Savia»).' : 'Ascolto preciso in pausa (' + s.cloudBlocked + ').') + ' Intanto ascolto sul computer.', 'warn');
+      }
+      else if (sttBusy && s.preferred !== 'cloud') setStatus(sttStatus, sttBusy, 'warn');
       else if (s.error && !s.ready) setStatus(sttStatus, 'Riconoscimento vocale non pronto: ' + s.error, 'bad');
       else if (!s.ready) setStatus(sttStatus, 'Preparo il riconoscimento vocale…', 'warn');
-      else if (v.wakeActive && mic) setStatus(sttStatus, 'Microfono attivo, riconoscimento sul PC (Whisper). Di\' «Savia» per chiamarla.', 'ok');
-      else if (v.wakeActive) setStatus(sttStatus, 'Riconoscimento pronto, ma il microfono non è aperto.', 'warn');
-      else setStatus(sttStatus, 'Riconoscimento pronto. Ascolto continuo spento: usa Spazio o la sfera.', '');
+      else if (v.wakeActive && mic) setStatus(sttStatus, 'Ti ascolto. ' + how, 'ok');
+      else if (v.wakeActive) setStatus(sttStatus, 'Il microfono non è aperto: controlla quello scelto qui sotto.', 'warn');
+      else setStatus(sttStatus, 'Ascolto spento: premi Spazio o clicca la sfera per parlare.', '');
     } catch (e) { setStatus(sttStatus, 'Stato del riconoscimento non disponibile.', 'bad'); }
   }
 
@@ -200,10 +240,10 @@
     const keyInput = $('set-el-key');
     if (keyInput) keyInput.placeholder = el.hasKey ? 'Chiave salvata: incolla qui per cambiarla' : 'Incolla la chiave ElevenLabs';
 
-    if (info.active === 'elevenlabs') setStatus(ttsStatus, 'Voce attiva: ' + info.label + '.', 'ok');
-    else if (info.engine === 'system') setStatus(ttsStatus, 'Voce attiva: ' + info.label + ' (voce del sistema).', '');
-    else if (!el.hasKey) setStatus(ttsStatus, 'Nessuna chiave ElevenLabs: uso la voce del sistema (' + info.label + ').', '');
-    else setStatus(ttsStatus, 'ElevenLabs non disponibile' + (el.blockedReason ? ' (' + el.blockedReason + ')' : '') + ': uso la voce del sistema (' + info.label + ').', 'warn');
+    if (info.active === 'elevenlabs') setStatus(ttsStatus, '', '');
+    else if (info.engine === 'system') setStatus(ttsStatus, '', '');
+    else if (!el.hasKey) setStatus(ttsStatus, 'Senza chiave ElevenLabs parlo con la voce del sistema.', '');
+    else setStatus(ttsStatus, 'La voce naturale non risponde' + (el.blockedReason ? ' (' + el.blockedReason + ')' : '') + ': per ora uso la voce del sistema.', 'warn');
   }
   document.addEventListener('savia-tts-engine', () => { if (open) refreshTts(); });
 

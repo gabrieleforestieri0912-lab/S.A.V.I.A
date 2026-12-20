@@ -454,6 +454,20 @@ body.jarvis #typing-indicator .indicator-text { font-family: var(--j-ui); color:
 #settings-drawer input[type="range"] { width: 216px; accent-color: var(--j-gold); }
 .set-level { height: 3px; background: rgba(255, 170, 60, 0.12); margin-top: -4px; }
 #set-mic-level { height: 100%; width: 0; background: linear-gradient(90deg, var(--j-ember), var(--j-gold)); transition: width 0.08s linear; }
+.set-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.set-choice-opt {
+  display: flex; flex-direction: column; gap: 4px; align-items: flex-start;
+  padding: 12px 12px 11px; text-align: left; cursor: pointer;
+  background: none; border: 1px solid var(--j-line); border-radius: 4px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.set-choice-opt b { font-size: 16px; font-weight: 600; color: var(--j-dim); }
+.set-choice-opt small { font-size: 13px; line-height: 1.3; color: var(--j-faint); }
+.set-choice-opt:hover { border-color: var(--j-line-strong); }
+.set-choice-opt[aria-checked="true"] { border-color: var(--j-gold); background: rgba(255, 154, 31, 0.08); }
+.set-choice-opt[aria-checked="true"] b { color: var(--j-hot); }
+.set-row[hidden] { display: none; }
+.set-note { display: block; font-size: 13px; color: var(--j-faint); }
 .set-toggle {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 0; background: none; border: none; text-align: left; cursor: pointer;
