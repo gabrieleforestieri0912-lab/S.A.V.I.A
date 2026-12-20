@@ -1,9 +1,13 @@
 # Crea gli installer di SAVIA per Windows, macOS e Linux.
 #
-# - Ogni tag "v*" (es. v4.1.0) costruisce i tre installer e li pubblica
-#   nella pagina Releases del repository, pronti da scaricare.
-# - "Run workflow" dalla scheda Actions li costruisce senza pubblicarli:
-#   si scaricano dagli artefatti dell'esecuzione.
+# - Ogni tag "v*" (es. v4.1.1) costruisce i tre installer e li pubblica
+#   nella pagina Releases del repository, pronti da scaricare:
+#     1. "Release" crea una sola bozza di release per il tag;
+#     2. le tre build ci caricano i propri file (in parallelo, senza
+#        creare release doppie);
+#     3. "Pubblica" rende pubblica la bozza quando tutte sono riuscite.
+# - "Run workflow" dalla scheda Actions costruisce gli installer senza
+#   pubblicarli: si scaricano dagli artefatti dell'esecuzione.
 #
 # Gli installer non sono firmati: al primo avvio Windows (SmartScreen) e
 # macOS (Gatekeeper) chiedono una conferma in più. Vedi il README.
@@ -18,9 +22,34 @@ on:
 permissions:
   contents: write
 
+env:
+  # onnxruntime (riconoscimento vocale) su Linux scaricherebbe anche i
+  # componenti CUDA per le schede NVIDIA: SAVIA usa il processore, non servono
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
 jobs:
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Bozza della release (una sola)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "La release $GITHUB_REF_NAME esiste già"
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+              --title "SAVIA ${GITHUB_REF_NAME#v}" \
+              --notes "Installer di SAVIA per Windows, macOS (Apple Silicon) e Linux. Istruzioni per il primo avvio nel README."
+          fi
+
   build:
     name: ${{ matrix.name }}
+    needs: release
+    # con "Run workflow" la bozza non serve: le build partono lo stesso
+    if: always() && (needs.release.result == 'success' || needs.release.result == 'skipped')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -69,3 +98,14 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    name: Pubblica
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pubblica la release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
