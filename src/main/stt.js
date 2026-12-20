@@ -1,7 +1,13 @@
 'use strict';
 
 /**
- * S.A.V.I.A — STT locale (Whisper via transformers.js + onnxruntime-node)
+ * S.A.V.I.A — Riconoscimento vocale
+ *
+ * Due motori:
+ * - cloud  ElevenLabs Scribe: molto più preciso in italiano e più rapido
+ *          (~0,5 s a frase). Usato se c'è una chiave ElevenLabs.
+ * - locale Whisper via transformers.js + onnxruntime-node, sul PC e offline.
+ *          È anche la riserva automatica quando il cloud non risponde.
  *
  * Unico motore di riconoscimento vocale dell'app: gira nel processo main,
  * funziona offline e non dipende dallo Speech API cloud di Chromium (che in
@@ -20,7 +26,9 @@ const MODEL_PRESETS = {
 };
 const DEFAULT_MODEL = MODEL_PRESETS.fast;
 
-let cfg = { model: DEFAULT_MODEL, cacheDir: null, language: 'italian' };
+let cfg = { model: DEFAULT_MODEL, cacheDir: null, language: 'italian', engine: 'local', elevenLabsKey: '' };
+let cloudBlockedUntil = 0;     // dopo un errore del cloud si usa il locale per un po'
+let cloudBlockReason = '';
 let pipe = null;
 let loadedModel = null;
 let loading = null;
@@ -29,6 +37,9 @@ let queue = Promise.resolve();
 let lastError = null;
 
 function emit(payload) {
+  // mentre risponde il riconoscimento online, quello sul PC si prepara in
+  // silenzio come riserva: l'utente non sta aspettando lui
+  if (payload && /^(loading|downloading|error)$/.test(payload.status) && cloudUsable()) return;
   if (sink) { try { sink(payload); } catch (e) { /* ignore */ } }
 }
 
@@ -43,14 +54,24 @@ function resolveModel(name) {
 function setConfig(patch) {
   const next = { ...cfg, ...(patch || {}) };
   next.model = resolveModel(next.model);
+  if (next.elevenLabsKey !== cfg.elevenLabsKey || next.engine !== cfg.engine) { cloudBlockedUntil = 0; cloudBlockReason = ''; }
   cfg = next;
+}
+
+function cloudUsable() {
+  return cfg.engine === 'cloud' && !!cfg.elevenLabsKey && Date.now() >= cloudBlockedUntil;
 }
 
 function setEventSink(cb) { sink = cb; }
 
 function status() {
+  const cloud = cloudUsable();
   return {
-    ready: !!pipe && loadedModel === cfg.model,
+    engine: cloud ? 'cloud' : 'local',
+    preferred: cfg.engine,
+    cloudBlocked: cfg.engine === 'cloud' && !cloud ? (cloudBlockReason || (cfg.elevenLabsKey ? '' : 'chiave ElevenLabs mancante')) : '',
+    ready: cloud || (!!pipe && loadedModel === cfg.model),
+    localReady: !!pipe && loadedModel === cfg.model,
     loading: !!loading,
     model: cfg.model,
     language: cfg.language,
@@ -162,7 +183,75 @@ function cleanText(raw) {
   return text;
 }
 
+// ── Cloud: ElevenLabs Scribe ─────────────────────────────────────────
+function toInt16(input) {
+  if (input instanceof Int16Array) return input;
+  if (ArrayBuffer.isView(input)) return new Int16Array(input.buffer, input.byteOffset, Math.floor(input.byteLength / 2));
+  if (input instanceof ArrayBuffer) return new Int16Array(input);
+  if (Array.isArray(input)) return Int16Array.from(input);
+  return new Int16Array(0);
+}
+
+// PCM 16 bit, 16 kHz, mono → file WAV
+function wavFrom(pcm) {
+  const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8);
+  h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(16000, 24); h.writeUInt32LE(32000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write('data', 36); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
+async function transcribeCloud(input) {
+  const pcm = toInt16(input);
+  if (pcm.length < 3200) return { ok: true, text: '', ms: 0, engine: 'cloud' };
+  const form = new FormData();
+  form.append('file', new Blob([wavFrom(pcm)], { type: 'audio/wav' }), 'voce.wav');
+  form.append('model_id', 'scribe_v1');
+  form.append('language_code', 'ita');
+  form.append('tag_audio_events', 'false');
+  const t0 = Date.now();
+  const res = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+    method: 'POST',
+    headers: { 'xi-api-key': cfg.elevenLabsKey },
+    body: form,
+    signal: AbortSignal.timeout(7000)
+  });
+  if (!res.ok) {
+    let detail = '';
+    try { const j = await res.json(); detail = (j.detail && (j.detail.message || j.detail.status || j.detail)) || ''; } catch (e) { /* ignore */ }
+    const err = new Error('ElevenLabs ' + res.status + (detail ? ': ' + String(detail).slice(0, 120) : ''));
+    err.status = res.status;
+    throw err;
+  }
+  const data = await res.json();
+  return { ok: true, text: cleanText(data && data.text), ms: Date.now() - t0, engine: 'cloud' };
+}
+
+function blockCloud(err) {
+  const s = err && err.status;
+  // chiave sbagliata o credito finito: si riprova fra un'ora; rete o lentezza: fra un minuto
+  const long = s === 401 || s === 402 || s === 403 || s === 429;
+  cloudBlockedUntil = Date.now() + (long ? 3600000 : 60000);
+  cloudBlockReason = s === 401 || s === 403 ? 'chiave ElevenLabs non valida'
+    : s === 402 || s === 429 ? 'credito ElevenLabs esaurito'
+    : 'ElevenLabs non raggiungibile';
+  emit({ status: 'fallback', engine: 'local', message: 'Riconoscimento sul PC: ' + cloudBlockReason + '.' });
+}
+
 function transcribe(input) {
+  if (cloudUsable()) {
+    // il cloud non passa dalla coda: più frasi possono essere trascritte insieme
+    return transcribeCloud(input).catch((err) => {
+      blockCloud(err);
+      return transcribeLocal(input);
+    });
+  }
+  return transcribeLocal(input);
+}
+
+function transcribeLocal(input) {
   const run = async () => {
     const r = await ensure();
     if (!r.ok) return { ok: false, text: '', error: r.error };
@@ -171,7 +260,7 @@ function transcribe(input) {
     const t0 = Date.now();
     try {
       const out = await pipe(audio, { language: cfg.language, task: 'transcribe' });
-      return { ok: true, text: cleanText(out && out.text), ms: Date.now() - t0 };
+      return { ok: true, text: cleanText(out && out.text), ms: Date.now() - t0, engine: 'local' };
     } catch (e) {
       return { ok: false, text: '', error: (e && e.message) || String(e) };
     }

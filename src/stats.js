@@ -64,7 +64,7 @@
     const offset = (MAX_POINTS - values.length) * step;
 
     // Grid lines
-    ctx.strokeStyle = '#1a2332';
+    ctx.strokeStyle = 'rgba(255, 170, 60, 0.08)';
     ctx.lineWidth = 0.5;
     for (let i = 0; i <= 4; i++) {
       const y = (h / 4) * i;
@@ -120,15 +120,6 @@
       ctx.fill();
     }
 
-    // Current value label
-    if (values.length > 0) {
-      const current = values[values.length - 1];
-      const label = current.toFixed(1) + unit;
-      ctx.font = '10px Share Tech Mono';
-      ctx.fillStyle = color;
-      ctx.textAlign = 'right';
-      ctx.fillText(label, w - 4, 14);
-    }
   }
 
   // ── Per-core bar chart ─────────────────────────────────────
@@ -154,18 +145,17 @@
       const y = h - barH - 14;
 
       // Bar background
-      ctx.fillStyle = '#1a2332';
+      ctx.fillStyle = 'rgba(255, 170, 60, 0.07)';
       ctx.fillRect(x, 10, barWidth, h - 24);
 
       // Bar fill
-      const hue = values[i] < 50 ? 140 : values[i] < 80 ? 40 : 0;
-      const color = `hsl(${hue}, 100%, 50%)`;
+      const color = values[i] < 80 ? '#ff9a1f' : '#ff5a3c';
       ctx.fillStyle = color;
       ctx.fillRect(x, y, barWidth, barH);
 
       // Label
-      ctx.font = '8px Share Tech Mono';
-      ctx.fillStyle = '#888';
+      ctx.font = '11px Share Tech Mono';
+      ctx.fillStyle = 'rgba(255, 200, 130, 0.45)';
       ctx.textAlign = 'center';
       ctx.fillText(`C${i}`, x + barWidth / 2, h - 2);
 
@@ -203,8 +193,8 @@
     // Temperature
     const tempVal = data.temp.length > 0 ? data.temp[data.temp.length - 1] : 0;
     const tempEl = document.getElementById('temp-val');
-    tempEl.textContent = tempVal + ' °C';
-    tempEl.style.color = tempVal > 70 ? '#ff3366' : tempVal > 50 ? '#ffcc00' : '#00ff88';
+    tempEl.textContent = tempVal ? tempVal + ' °C' : 'non letta';
+    tempEl.style.color = tempVal > 80 ? '#ff5a3c' : '';
   }
 
   function formatBytes(bytes) {
@@ -215,7 +205,10 @@
   }
 
   function formatUptime(hrs, mins) {
-    return `${hrs}h ${mins}m`;
+    const days = Math.floor(hrs / 24), h = hrs % 24;
+    if (days) return `${days} ${days === 1 ? 'giorno' : 'giorni'}${h ? ` e ${h} ${h === 1 ? 'ora' : 'ore'}` : ''}`;
+    if (hrs) return `${hrs} ${hrs === 1 ? 'ora' : 'ore'} e ${mins} min`;
+    return `${mins} minuti`;
   }
 
   // ── Push data point ────────────────────────────────────────
@@ -275,13 +268,13 @@
       pushPoint(data.temp, temp);
 
       // Draw all charts
-      drawChart('chart-cpu', data.cpu, '#00ff88', 100, '%');
-      drawChart('chart-ram', data.ram, '#00ccff', parseFloat(document.getElementById('stat-total-ram')?.textContent || '16'), ' GB');
-      drawChart('chart-net-in', data.netIn, '#ff6b35', Math.max(1, ...data.netIn) * 1.2 || 1048576, '');
-      drawChart('chart-net-out', data.netOut, '#ff3366', Math.max(1, ...data.netOut) * 1.2 || 1048576, '');
-      drawChart('chart-gpu', data.gpu, '#aa66ff', 100, '%');
-      drawChart('chart-disk-io', data.diskRead.map((r, i) => r + (data.diskWrite[i] || 0)), '#ffcc00', Math.max(1, ...data.diskRead.map((r, i) => r + (data.diskWrite[i] || 0))) * 1.2 || 10485760, '');
-      drawChart('chart-temp', data.temp, '#ff4444', 100, '°C');
+      drawChart('chart-cpu', data.cpu, '#ff9a1f', 100, '%');
+      drawChart('chart-ram', data.ram, '#ff9a1f', parseFloat(document.getElementById('stat-total-ram')?.textContent || '16'), ' GB');
+      drawChart('chart-net-in', data.netIn, '#ff9a1f', Math.max(1, ...data.netIn) * 1.2 || 1048576, '');
+      drawChart('chart-net-out', data.netOut, '#ff9a1f', Math.max(1, ...data.netOut) * 1.2 || 1048576, '');
+      drawChart('chart-gpu', data.gpu, '#ff9a1f', 100, '%');
+      drawChart('chart-disk-io', data.diskRead.map((r, i) => r + (data.diskWrite[i] || 0)), '#ff9a1f', Math.max(1, ...data.diskRead.map((r, i) => r + (data.diskWrite[i] || 0))) * 1.2 || 10485760, '');
+      drawChart('chart-temp', data.temp, '#ff9a1f', 100, '°C');
       drawPerCore(data.perCore);
 
       updateValues();
@@ -299,15 +292,10 @@
         data.perCore = d.perCore || [];
 
         // Update header info
-        if (d.platform) document.getElementById('stat-platform').textContent = d.platform.toUpperCase();
-        if (d.arch) document.getElementById('stat-arch').textContent = d.arch;
-        if (d.uptimeHrs != null) document.getElementById('stat-uptime').textContent = formatUptime(d.uptimeHrs, d.uptimeMins);
+                if (d.uptimeHrs != null) document.getElementById('stat-uptime').textContent = formatUptime(d.uptimeHrs, d.uptimeMins);
 
         // Battery
-        if (d.battery && d.battery.present) {
-          const batEl = document.getElementById('stat-uptime');
-          if (batEl) batEl.textContent += ` | BAT: ${d.battery.percent}%`;
-        }
+        
       });
     }
   }
@@ -321,9 +309,9 @@
       try {
         sysInfo = await window.electronAPI.getSystemInfo();
         if (sysInfo) {
-          document.getElementById('stat-cpu-model').textContent = sysInfo.cpuModel || '-';
+          document.getElementById('stat-cpu-model').textContent = (sysInfo.cpuModel || 'Questo computer').replace(/\((R|TM)\)/gi, '').replace(/\s+/g, ' ').trim();
           document.getElementById('stat-cores').textContent = sysInfo.cpuCores || '-';
-          document.getElementById('stat-total-ram').textContent = sysInfo.totalRAM || '-';
+          document.getElementById('stat-total-ram').textContent = sysInfo.totalRAM || (sysInfo.totalMemGB ? Math.round(parseFloat(sysInfo.totalMemGB)) : '–');
         }
       } catch (e) { /* ignore */ }
     }
@@ -362,7 +350,7 @@
   function renderDiskBars(disks) {
     const container = document.getElementById('disk-bars');
     if (!container || disks.length === 0) {
-      if (container) container.innerHTML = '<div style="color:#555;font-size:11px;">No disks detected</div>';
+      if (container) container.innerHTML = '<div class="empty-note">Non riesco a leggere i dischi.</div>';
       return;
     }
     container.innerHTML = disks.map(d => {
@@ -371,7 +359,7 @@
         <div class="disk-bar">
           <div class="disk-bar-label">
             <span>${d.drive}</span>
-            <span>${d.used} / ${d.total} GB (${d.pct}%)</span>
+            <span>${d.used} di ${d.total} GB</span>
           </div>
           <div class="disk-bar-track">
             <div class="disk-bar-fill ${cls}" style="width: ${d.pct}%"></div>
@@ -383,7 +371,7 @@
   function renderNetInterfaces(interfaces) {
     const container = document.getElementById('net-interfaces');
     if (!container || interfaces.length === 0) {
-      if (container) container.innerHTML = '<div style="color:#555;font-size:11px;">No interfaces</div>';
+      if (container) container.innerHTML = '';
       return;
     }
     container.innerHTML = interfaces.slice(0, 5).map(n =>

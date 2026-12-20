@@ -603,10 +603,10 @@ function initGlobe() {
   document.getElementById('globe-loading').classList.add('hidden');
 
   const countEl = document.getElementById('globe-city-count');
-  if (countEl) countEl.textContent = CITIES.length + ' CITIES TRACKED';
+  if (countEl) countEl.textContent = CITIES.length + ' città';
 
   const dbCountEl = document.getElementById('globe-db-count');
-  if (dbCountEl) dbCountEl.textContent = CITIES.length + ' CITIES';
+  if (dbCountEl) dbCountEl.textContent = '';
 
   refreshAllWeather();
   weatherInterval = setInterval(refreshAllWeather, 300000);
@@ -1092,7 +1092,7 @@ document.addEventListener('DOMContentLoaded', function () {
       addTickerEvent('globe', 'Hand gesture tracking active.');
     } catch (err) {
       console.error('MediaPipe init error:', err);
-      addTickerEvent('warn', 'MediaPipe hands failed to initialize.');
+      console.warn('Gesti con le mani non disponibili.');
     }
   }, 500);
 
@@ -1121,7 +1121,7 @@ async function initLocalForecast() {
     }
     renderForecast(data.daily);
   } catch (e) {
-    addTickerEvent('warn', `Forecast: ${e.message}`);
+    console.warn('Previsioni non disponibili:', e.message);
   }
 }
 

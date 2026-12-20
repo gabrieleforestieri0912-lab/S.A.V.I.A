@@ -1,16 +1,17 @@
 # S.A.V.I.A — automatizza la tua vita con la voce
 
-**Di' «Savia» e il computer lo fa.** S.A.V.I.A è un assistente vocale per Windows, macOS e Linux, ispirato a JARVIS: apre e chiude programmi, gestisce finestre, musica e volume, trova i tuoi file, risponde alle domande e, quando serve, usa il computer al posto tuo. Il suo obiettivo è uno solo: farti perdere meno tempo possibile.
+**Dillo e il computer lo fa.** S.A.V.I.A è un assistente vocale per Windows, macOS e Linux, ispirato a JARVIS: apre e chiude programmi, gestisce finestre, musica e volume, trova i tuoi file, risponde alle domande e, quando serve, usa il computer al posto tuo. Il suo obiettivo è uno solo: farti perdere meno tempo possibile.
 
 ![Il nucleo di SAVIA in ascolto](docs/screenshots/nucleo.jpg)
 
-- **Parli, e succede.** «Savia, apri Spotify e metti play», «chiudi Chrome», «abbassa il volume al 30». I comandi comuni partono in pochi millisecondi, senza aspettare l'intelligenza artificiale.
+- **Parli, e succede.** «Apri Spotify e metti play», «chiudi Chrome», «abbassa il volume al 30». Non serve chiamarla per nome: capisce da sola quando parli a lei. I comandi comuni partono in pochi millisecondi, senza aspettare l'intelligenza artificiale.
+- **Anche dentro il browser e le app.** «Clicca su Accedi», «scrivi mario@esempio.it nel campo email», «leggi la pagina», «torna indietro»: preme pulsanti, compila moduli e legge il testo al posto tuo.
 - **Da qualunque programma.** Una barra rapida, in stile Spotlight, si apre con una scorciatoia sopra quello che stai facendo: scrivi o parli, e lei esegue e sparisce.
 - **Un'AI che agisce, non solo risponde.** Per le richieste più complesse l'AI usa davvero il computer (terminale, file, ricerche), legge i risultati e ti risponde.
-- **La tua voce resta sul computer.** Il riconoscimento vocale (Whisper) gira in locale: l'audio non viene mandato a nessun servizio.
+- **Ti capisce anche quando scandisci.** Con la chiave ElevenLabs il riconoscimento «Preciso» capisce nomi, sigle e parole lettera per lettera; se preferisci che la voce non lasci il computer, scegli «Privato» (Whisper, in locale).
 - **Nulla di irreversibile senza il tuo sì.** Spegnere il computer, eliminare file o eseguire comandi che modificano il sistema chiedono conferma, anche a voce.
 
-> **English.** S.A.V.I.A is a JARVIS-style voice assistant for Windows, macOS and Linux that automates your computer by voice: say «Savia» and it opens and closes apps, manages windows, music and volume, finds your files and answers questions, using an AI that can run commands on your machine. Common commands run locally in milliseconds; speech recognition (Whisper) runs on your computer. It works with any OpenAI-compatible API (xKiro, OpenRouter, OpenAI) or a local Ollama model. The interface and voice commands are in Italian. Download it from [Releases](https://github.com/gabrieleforestieri0912-lab/S.A.V.I.A/releases/latest).
+> **English.** S.A.V.I.A is a JARVIS-style voice assistant for Windows, macOS and Linux that automates your computer by voice: just talk to it (no wake word needed) and it opens and closes apps, manages windows, music and volume, clicks buttons and fills in forms in the browser, finds your files and answers questions, using an AI that can run commands on your machine. Common commands run locally in milliseconds; speech recognition uses ElevenLabs Scribe for accuracy, or Whisper on your computer for privacy. It works with any OpenAI-compatible API (xKiro, OpenRouter, OpenAI) or a local Ollama model. The interface and voice commands are in Italian. Download it from [Releases](https://github.com/gabrieleforestieri0912-lab/S.A.V.I.A/releases/latest).
 
 ## Scarica
 
@@ -22,7 +23,7 @@
 | **macOS** (Apple Silicon: M1, M2, M3, M4) | `SAVIA-…-mac-arm64.dmg` | Apri il file e trascina SAVIA in Applicazioni |
 | **Linux** (64 bit) | `SAVIA-…-linux-x86_64.AppImage` | Rendilo eseguibile e aprilo (vedi sotto) |
 
-Al primo avvio SAVIA scarica il modello vocale Whisper (circa 80–150 MB): da quel momento il riconoscimento funziona anche senza internet.
+Al primo avvio SAVIA scarica anche il modello vocale Whisper (circa 80–150 MB): è la riserva che le permette di capirti anche senza internet.
 
 Si apre prima la schermata di accesso: puoi registrare il tuo volto oppure, dopo qualche secondo, scegliere **Accesso manuale**. Poi apri **Impostazioni › Nucleo AI** e incolla la chiave del fornitore AI (vedi [Configurazione](#configurazione)).
 
@@ -83,7 +84,7 @@ Il volume usa `pactl` (già presente con PipeWire e PulseAudio). Su Wayland fine
 
 ## Cosa puoi chiederle
 
-Puoi dirlo a voce («Savia, …»), scriverlo nella barra in basso o nella barra rapida. Più comandi si concatenano con «e» o «poi».
+Puoi dirlo a voce, scriverlo nella barra in basso o nella barra rapida. Più comandi si concatenano con «e» o «poi».
 
 | Ambito | Esempi |
 |---|---|
@@ -93,6 +94,7 @@ Puoi dirlo a voce («Savia, …»), scriverlo nella barra in basso o nella barra
 | **Schermo** | «luminosità al 60» · «fai uno screenshot» · «ritaglia lo schermo» |
 | **File e cartelle** | «cerca il file preventivo» e poi «apri il secondo» · «apri la cartella download» · «apri relazione.docx» |
 | **Web** | «apri YouTube» · «cerca su YouTube musica lofi» · «metti Bohemian Rhapsody su Spotify» · «dove si trova il Colosseo» |
+| **Dentro le pagine** (Windows) | «clicca su Accedi» · «scrivi mario@esempio.it nel campo email» · «scrivi ciao nella ricerca» · «leggi la pagina» · «cosa posso cliccare» · «torna indietro» · «scorri giù» |
 | **Impostazioni del sistema** | «apri le impostazioni del Wi-Fi» · «impostazioni bluetooth» · «impostazioni audio» |
 | **Tastiera** | «copia» · «incolla» · «salva» · «premi ctrl shift esc» · «digita ci vediamo alle cinque» |
 | **Tempo** | «che ore sono» · «che giorno è» · «timer 10 minuti» · «svegliami tra 20 minuti» |
@@ -162,7 +164,7 @@ Se una scorciatoia è già usata da un altro programma, SAVIA ne sceglie una di 
   | macOS | `~/Library/Application Support/SAVIA` |
   | Linux | `~/.config/SAVIA` |
 
-- **Voce in locale.** Il microfono viene trascritto sul tuo computer con Whisper. Al fornitore AI arriva solo il testo delle richieste che i comandi istantanei non gestiscono da soli.
+- **Voce: scegli tu.** Con «Preciso» le frasi rivolte a SAVIA vengono trascritte da ElevenLabs; con «Privato» restano sul computer (Whisper). Se internet non risponde, passa da sola al riconoscimento in locale. Al fornitore AI arriva solo il testo delle richieste che i comandi istantanei non gestiscono da soli.
 - **Chiavi fuori dal codice.** Le chiavi API restano in `savia-config.json`, nella stessa cartella dei dati, e non fanno parte del repository.
 
 ## Configurazione
@@ -180,12 +182,11 @@ Incolla la chiave, scegli il modello e premi **Salva e riconnetti**. Con **Riser
 
 **Voce di SAVIA.** Con una chiave [ElevenLabs](https://elevenlabs.io) parla con una voce naturale; senza chiave usa le voci del sistema.
 
-**Ascolto.** Puoi scegliere il microfono e la precisione del riconoscimento («Veloce» o «Accurata»), e attivare:
+**Ascolto.** Scegli come riconoscere la voce, **Preciso** (online, con la stessa chiave ElevenLabs della voce) o **Privato** (sul computer), e il microfono. Poi puoi attivare:
 
-- **Conversazione continua**: dopo una risposta resta in ascolto qualche secondo, senza dover ripetere «Savia»;
-- **Interrompi a voce**: mentre parla, «Savia» o «basta» la fermano.
-
-Il riconoscimento di «Savia» tollera le storpiature tipiche («Sabia», «Xavia») ma ignora parole simili come «savio» o «se via», così i rumori di fondo non la attivano.
+- **Chiamala per nome**: risponde solo alle frasi che iniziano con «Savia». È spento di serie: SAVIA risponde alle frasi dette a lei (comandi e domande) e ignora i rumori e le voci lontane; accendilo se in stanza c'è la TV o altre persone che parlano;
+- **Conversazione continua**: dopo una risposta aspetta qualche secondo il seguito;
+- **Interrompi a voce**: mentre parla, «basta» o «stop» la fermano.
 
 Per avviarla insieme al sistema, nascosta e già in ascolto: clic destro sull'icona nell'area di notifica › **Avvia con Windows** (su macOS **Avvia al login**, su Linux **Avvia con il sistema**).
 
@@ -226,7 +227,7 @@ S.A.V.I.A è un'app [Electron](https://www.electronjs.org): il processo principa
 | [`src/main/pc/risk.js`](src/main/pc/risk.js) | Quali comandi dell'AI partono subito e quali chiedono conferma |
 | [`src/intents.js`](src/intents.js) | Riconosce i comandi in italiano e li esegue senza AI |
 | [`src/cognitive.js`](src/cognitive.js) | Conversazione con l'AI, azioni durante la risposta, passaggio automatico al modello locale |
-| [`src/main/stt.js`](src/main/stt.js) · [`src/stt-local.js`](src/stt-local.js) | Riconoscimento vocale con Whisper in locale; rilevamento delle frasi dal microfono |
+| [`src/main/stt.js`](src/main/stt.js) · [`src/stt-local.js`](src/stt-local.js) | Riconoscimento vocale (ElevenLabs Scribe, con Whisper in locale come riserva); rilevamento delle frasi dal microfono |
 | [`src/voice-control.js`](src/voice-control.js) | Parola di attivazione, ascolto continuo, interruzioni, risposte «sì / no» |
 | [`src/tts.js`](src/tts.js) | Voce di SAVIA (ElevenLabs, con le voci del sistema come riserva) |
 | [`src/main/quickbar.js`](src/main/quickbar.js) · [`src/quickbar.js`](src/quickbar.js) | Barra rapida e scorciatoie globali |

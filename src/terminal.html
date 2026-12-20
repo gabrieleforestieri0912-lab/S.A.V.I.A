@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="it">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>S.A.V.I.A. - Terminal</title>
+  <title>Terminale · S.A.V.I.A</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="lib/xterm.css">
   <link rel="stylesheet" href="style.css">
@@ -288,25 +288,23 @@
       color: rgba(255, 255, 255, 0.25);
     }
   </style>
+  <link rel="stylesheet" href="hud.css">
+  <link rel="stylesheet" href="pages.css">
 </head>
-<body>
+<body class="jarvis tool-page" data-page="terminal.html">
 
-  <header id="hud-header" style="height:36px;min-height:36px;">
-    <div class="header-left">
-      <span class="system-status-indicator blink"></span>
-      <span class="system-title">S.A.V.I.A</span>
-      <span class="system-version">v4.0.0</span>
+  <header id="hud-top">
+    <div class="top-brand">
+      <span class="top-mark" aria-hidden="true"></span>
+      <span class="top-name">S.A.V.I.A</span>
+      <span class="top-page">Terminale</span>
     </div>
-    <div class="header-center">
-      <span class="breadcrumb">Savia · Terminale</span>
-    </div>
-    <div class="header-right">
-      <button class="hud-action-btn-primary" onclick="window.location.href='index.html'" style="font-size:9px;padding:4px 10px;margin-right:10px;"><i class="fas fa-comment-dots"></i> Chat</button>
-      <div class="window-controls">
-        <button class="win-btn" id="btn-minimize" title="Minimize">&#9472;</button>
-        <button class="win-btn" id="btn-maximize" title="Maximize">&#9633;</button>
-        <button class="win-btn" id="btn-close" title="Close">&#10005;</button>
-      </div>
+    <div class="top-actions">
+      <button class="top-btn" data-open="index.html" type="button" title="Torna al nucleo" aria-label="Torna al nucleo"><i class="fas fa-atom"></i></button>
+      <span class="top-sep" aria-hidden="true"></span>
+      <button class="top-btn" id="btn-minimize" type="button" title="Riduci a icona" aria-label="Riduci a icona"><i class="fas fa-minus"></i></button>
+      <button class="top-btn" id="btn-maximize" type="button" title="Ingrandisci" aria-label="Ingrandisci"><i class="far fa-square"></i></button>
+      <button class="top-btn top-close" id="btn-close" type="button" title="Chiudi" aria-label="Chiudi"><i class="fas fa-xmark"></i></button>
     </div>
   </header>
 
@@ -319,30 +317,30 @@
     </div>
     <div class="term-toolbar-sep"></div>
     <div class="term-toolbar-group">
-      <button class="ttb-btn" id="btn-new-tab" title="New Tab (Ctrl+T)"><i class="fas fa-plus"></i></button>
-      <button class="ttb-btn danger" id="btn-close-tab" title="Close Tab (Ctrl+W)"><i class="fas fa-times"></i></button>
+      <button class="ttb-btn" id="btn-new-tab" title="Nuova scheda (Ctrl+T)" aria-label="Nuova scheda (Ctrl+T)"><i class="fas fa-plus"></i></button>
+      <button class="ttb-btn danger" id="btn-close-tab" title="Chiudi la scheda (Ctrl+W)" aria-label="Chiudi la scheda (Ctrl+W)"><i class="fas fa-times"></i></button>
     </div>
     <div class="term-toolbar-sep"></div>
     <div class="term-toolbar-group">
-      <button class="ttb-btn" id="btn-split-h" title="Split Horizontal"><i class="fas fa-arrows-alt-h"></i></button>
-      <button class="ttb-btn" id="btn-split-v" title="Split Vertical"><i class="fas fa-arrows-alt-v"></i></button>
+      <button class="ttb-btn" id="btn-split-h" title="Dividi in verticale" aria-label="Dividi in verticale"><i class="fas fa-arrows-alt-h"></i></button>
+      <button class="ttb-btn" id="btn-split-v" title="Dividi in orizzontale" aria-label="Dividi in orizzontale"><i class="fas fa-arrows-alt-v"></i></button>
     </div>
     <div class="term-toolbar-sep"></div>
     <div class="term-toolbar-group">
-      <button class="ttb-btn" id="btn-palette" title="Command Palette (Ctrl+Shift+P)"><i class="fas fa-terminal"></i></button>
-      <button class="ttb-btn" id="btn-voice-cmd" title="Voice Command"><i class="fas fa-microphone"></i></button>
+      <button class="ttb-btn" id="btn-palette" title="Comandi rapidi (Ctrl+Maiusc+P)" aria-label="Comandi rapidi (Ctrl+Maiusc+P)"><i class="fas fa-terminal"></i></button>
+      <button class="ttb-btn" id="btn-voice-cmd" title="Comando a voce" aria-label="Comando a voce"><i class="fas fa-microphone"></i></button>
     </div>
     <div style="flex:1"></div>
     <div class="term-toolbar-group">
-      <button class="ttb-btn" id="btn-focus-left" title="Focus Left"><i class="fas fa-chevron-left"></i></button>
-      <button class="ttb-btn" id="btn-focus-right" title="Focus Right"><i class="fas fa-chevron-right"></i></button>
-      <button class="ttb-btn" id="btn-focus-up" title="Focus Up"><i class="fas fa-chevron-up"></i></button>
-      <button class="ttb-btn" id="btn-focus-down" title="Focus Down"><i class="fas fa-chevron-down"></i></button>
+      <button class="ttb-btn" id="btn-focus-left" title="Riquadro a sinistra" aria-label="Riquadro a sinistra"><i class="fas fa-chevron-left"></i></button>
+      <button class="ttb-btn" id="btn-focus-right" title="Riquadro a destra" aria-label="Riquadro a destra"><i class="fas fa-chevron-right"></i></button>
+      <button class="ttb-btn" id="btn-focus-up" title="Riquadro sopra" aria-label="Riquadro sopra"><i class="fas fa-chevron-up"></i></button>
+      <button class="ttb-btn" id="btn-focus-down" title="Riquadro sotto" aria-label="Riquadro sotto"><i class="fas fa-chevron-down"></i></button>
     </div>
   </div>
 
   <div class="term-tab-bar" id="tab-bar">
-    <div class="term-tab-add" id="btn-add-tab" title="New Tab"><i class="fas fa-plus"></i></div>
+    <div class="term-tab-add" id="btn-add-tab" title="Nuova scheda"><i class="fas fa-plus"></i></div>
   </div>
 
   <div class="split-container horizontal" id="split-root">
@@ -352,13 +350,13 @@
   <div class="term-status-bar">
     <div class="status-left">
       <div class="status-item"><span class="status-dot green"></span> Attivo</div>
-      <div class="status-item" id="status-tabs">TABS: 1</div>
-      <div class="status-item" id="status-panes">PANES: 1</div>
+      <div class="status-item" id="status-tabs" hidden></div>
+      <div class="status-item" id="status-panes" hidden></div>
     </div>
     <div class="status-right">
-      <div class="status-item" id="status-npm" title="Versioni rilevate nel terminale">Node …</div>
-      <div class="status-item" id="status-focus">FOCUS: —</div>
-      <div class="status-item" id="status-cwd">CWD: —</div>
+      <div class="status-item" id="status-npm" hidden></div>
+      <div class="status-item" id="status-focus" hidden></div>
+      <div class="status-item" id="status-cwd"></div>
     </div>
   </div>
 
@@ -381,5 +379,6 @@
   <script src="stt-local.js"></script>
   <script src="page-voice.js"></script>
   <script src="nav-windows.js"></script>
+  <script src="page-chrome.js"></script>
 </body>
 </html>

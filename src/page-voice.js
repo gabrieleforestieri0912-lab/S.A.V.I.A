@@ -32,27 +32,49 @@
       .trim();
   }
 
-  function paint() {
+  let label = null;
+  let bars = [];
+  let raf = 0;
+  let heardTimer = null;
+
+  // idle: solo il microfono · listening: si allarga, mostra il livello ·
+  // heard: mostra la frase capita mentre la inoltra · error: dice cosa fare
+  function show(state, text) {
     if (!fab) return;
-    const color = active ? '#fff1c9' : '#ffab2e';
-    fab.style.borderColor = color;
-    fab.style.color = active ? '#1a0d02' : color;
-    fab.style.background = active ? '#ffc552' : 'rgba(10,8,6,0.88)';
-    fab.style.boxShadow = active ? '0 0 0 5px rgba(255,197,82,0.18), 0 0 24px rgba(255,154,31,0.6)' : '0 0 10px rgba(255,171,46,0.25)';
-    fab.title = active ? 'Ti ascolto… tocca per annullare' : 'Tocca e parla a Savia';
+    fab.dataset.state = state;
+    label.textContent = text || '';
+    fab.setAttribute('aria-label', state === 'listening' ? 'Ti ascolto. Tocca per annullare' : 'Parla a Savia');
+    fab.title = state === 'listening' ? 'Tocca per annullare' : 'Tocca e parla';
+    cancelAnimationFrame(raf);
+    if (state === 'listening') meter();
   }
 
-  function stop() {
+  function meter() {
+    let v = 0;
+    try { v = Math.min(1, Math.sqrt(Math.max(0, STT.level ? STT.level() : 0)) * 2.6); } catch (e) { /* ignore */ }
+    bars.forEach(function (bar, i) {
+      const k = 0.55 + 0.45 * Math.sin(Date.now() / 140 + i * 1.7);
+      bar.style.transform = 'scaleY(' + Math.max(0.18, v * k).toFixed(3) + ')';
+    });
+    raf = requestAnimationFrame(meter);
+  }
+
+  function stop(state, text) {
     active = false;
     clearTimeout(timer);
     try { STT.stop(); } catch (e) { /* ignore */ }
-    paint();
+    clearTimeout(heardTimer);
+    if (state) {
+      show(state, text);
+      heardTimer = setTimeout(function () { show('idle'); }, state === 'error' ? 4000 : 2600);
+    } else show('idle');
   }
 
   function start() {
     if (active) return;
     active = true;
-    paint();
+    clearTimeout(heardTimer);
+    show('listening', 'Ti ascolto…');
     STT.ensureModel().catch(function () { /* lo segnala la finestra principale */ });
     STT.start({
       onUtterance: function (text) {
@@ -60,17 +82,17 @@
         const command = stripWakeWord(text);
         if (command.length > 1) {
           window.electronAPI.sendVoiceFromPage({ command: command, page: page });
-          stop();
+          stop('heard', '«' + command + '»');
         }
       },
-      onSpeechStart: function () { clearTimeout(timer); timer = setTimeout(stop, 25000); },
-      onError: function () { stop(); }
+      onSpeechStart: function () { clearTimeout(timer); timer = setTimeout(function () { stop(); }, 25000); },
+      onError: function () { stop('error', 'Non sento il microfono'); }
     }).then(function (ok) {
-      if (ok === false) { stop(); return; }
+      if (ok === false) { stop('error', 'Non sento il microfono'); return; }
       if (STT.setGate) STT.setGate('open');
       clearTimeout(timer);
-      timer = setTimeout(stop, LISTEN_TIMEOUT_MS);
-    }).catch(stop);
+      timer = setTimeout(function () { stop('error', 'Non ho sentito niente'); }, LISTEN_TIMEOUT_MS);
+    }).catch(function () { stop('error', 'Non sento il microfono'); });
   }
 
   function createFab() {
@@ -78,19 +100,14 @@
     fab = document.createElement('button');
     fab.id = 'savia-page-voice-fab';
     fab.type = 'button';
-    fab.setAttribute('aria-label', 'Parla a Savia');
-    fab.innerHTML = '<i class="fas fa-microphone"></i>';
-    Object.assign(fab.style, {
-      position: 'fixed', bottom: '20px', right: '20px',
-      width: '44px', height: '44px', borderRadius: '50%',
-      border: '1px solid #ffab2e',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      cursor: 'pointer', zIndex: '99999', fontSize: '16px',
-      transition: 'all 0.2s ease'
-    });
+    fab.innerHTML = '<i class="fas fa-microphone" aria-hidden="true"></i>'
+      + '<span class="pv-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
+      + '<span class="pv-label" aria-live="polite"></span>';
+    label = fab.querySelector('.pv-label');
+    bars = Array.from(fab.querySelectorAll('.pv-bars i'));
     fab.addEventListener('click', function () { if (active) stop(); else start(); });
     document.body.appendChild(fab);
-    paint();
+    show('idle');
   }
 
   window.addEventListener('beforeunload', stop);

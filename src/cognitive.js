@@ -197,7 +197,7 @@ function applyModelToUI() {
   const sel = document.getElementById('model-select');
   if (sel && sel.querySelector(`option[value="${CSS.escape(activeModel)}"]`)) sel.value = activeModel;
   const modelInfo = document.getElementById('chat-model-info');
-  if (modelInfo) { modelInfo.textContent = aiOnline ? shortModelName(getActiveModel()) : ''; modelInfo.style.color = ''; }
+  if (modelInfo) modelInfo.textContent = '';
   const modelStatus = document.getElementById('model-status-text');
   if (modelStatus) modelStatus.textContent = getActiveModel();
   document.dispatchEvent(new CustomEvent('savia-ai-status', { detail: window.saviaAi.state() }));
@@ -211,7 +211,6 @@ if (document.getElementById('model-select')) {
       window.electronAPI.configSet({ activeModel }).catch(() => {});
     }
     applyModelToUI();
-    addTickerEvent('agent', `Modello AI: ${activeModel}`);
   });
 }
 
@@ -346,11 +345,10 @@ async function runBridgeCheck() {
   if (primaryOk) {
     aiOnline = true;
     aiState.usingLocal = false;
-    setBridgeUi('online', aiProviderLabel(), `${aiProviderLabel()} · ${shortModelName(activeModel)}`);
+    setBridgeUi('online', 'Pronta', `${aiProviderLabel()} · ${shortModelName(activeModel)}`);
     if (fillPing) fillPing.style.width = `${Math.min(100, Math.max(5, Math.round(duration / 8)))}%`;
     if (txtPingLoad) txtPingLoad.textContent = `${duration} ms`;
     if (lastBridgeState !== 'online') {
-      addTickerEvent('agent', `${aiProviderLabel()} collegato (${shortModelName(activeModel)}).`);
       if (wasLocal && typeof showToast === 'function') showToast('Provider AI di nuovo raggiungibile.', 'success', 3000);
       applyModelToUI();
     }
@@ -362,13 +360,12 @@ async function runBridgeCheck() {
   if (await tryLocalBrain()) {
     aiOnline = true;
     aiState.usingLocal = true;
-    setBridgeUi('local', 'Riserva locale', `Riserva locale · ${shortModelName(aiState.local.model)}`);
+    setBridgeUi('local', 'Pronta', `Riserva locale · ${shortModelName(aiState.local.model)}`);
     if (fillPing) fillPing.style.width = '4%';
     if (txtPingLoad) txtPingLoad.textContent = 'locale';
     if (lastBridgeState !== 'local') {
       // carica subito il modello in memoria: la prima risposta non parte a freddo
       keepLocalWarm();
-      addTickerEvent('agent', `Cervello locale attivo (${aiState.local.model}).`);
       if (typeof showToast === 'function') {
         showToast(key && aiState.rejectedKey === key ? `${primaryName} ha rifiutato la chiave API: uso il modello locale ${shortModelName(aiState.local.model)}. Aggiorna la chiave nelle Impostazioni.`
                 : key ? `${primaryName} non risponde: uso il modello locale ${shortModelName(aiState.local.model)}.`
@@ -735,6 +732,9 @@ function pcSystemPrompt(context) {
     'Quando l\'utente chiede di fare qualcosa sul computer, fallo invece di spiegare come si fa. Per agire scrivi una riga che inizia con [PC] e il comando in italiano semplice, una riga per azione. Esempi:\n' +
     '[PC] apri Spotify\n[PC] chiudi Chrome\n[PC] passa a Word\n[PC] volume al 30\n[PC] metti in pausa\n[PC] cerca il file preventivo\n[PC] apri la cartella download\n' +
     '[PC] apri le impostazioni del Wi-Fi\n[PC] cerca su YouTube musica lofi\n[PC] premi ctrl shift esc\n[PC] digita testo da scrivere nella finestra attiva\n[PC] fai uno screenshot\n[PC] cosa c\'è sullo schermo\n' +
+    'Nel browser e nelle app puoi usare la pagina come una persona:\n' +
+    '[PC] cosa posso cliccare   (elenco di pulsanti, link e campi della finestra attiva)\n[PC] clicca su Accedi\n[PC] scrivi mario@esempio.it nel campo email\n[PC] leggi la pagina   (testo della pagina, per riassumerla o rispondere)\n[PC] scorri giù · [PC] torna indietro · [PC] premi invio\n' +
+    'Per un compito nel browser (cercare, compilare un modulo, scrivere una mail): apri il sito, guarda cosa puoi cliccare, poi agisci un passo alla volta.\n' +
     `Per tutto il resto usa ${shellName}, un comando per riga, scritto direttamente (senza "${shellName === 'PowerShell' ? 'powershell -Command' : 'bash -c'}"): [SHELL] comando\n` +
     'Per leggere un file: [FILE] percorso completo\n' +
     'Per cercare online: [TOOL] websearch: domanda\n' +
@@ -762,7 +762,7 @@ async function answerWithAi(query, { isVoice, complete, retried }) {
     const agentLabel = agent ? agent.name : 'AUTO';
 
     const modelInfo = document.getElementById('chat-model-info');
-    if (modelInfo) modelInfo.textContent = shortModelName(getActiveModel());
+
 
     let context = null;
     try { if (window.electronAPI && window.electronAPI.pcContext) context = await window.electronAPI.pcContext(); } catch (err) { /* ignore */ }
@@ -778,11 +778,7 @@ async function answerWithAi(query, { isVoice, complete, retried }) {
 
     const newBubble = () => {
       streamTextRef = appendLogMessage('savia', '', 'ai');
-      const agentBadge = document.createElement('span');
-      agentBadge.className = 'agent-badge';
-      agentBadge.textContent = agentLabel;
-      agentBadge.style.color = agent ? agent.color : 'var(--accent-cyan)';
-      streamTextRef.parentNode.insertBefore(agentBadge, streamTextRef);
+
     };
     newBubble();
 

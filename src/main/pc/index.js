@@ -270,7 +270,9 @@ const SHORTCUTS = {
   undo: ['ctrl+z', 'meta+z'], redo: ['ctrl+y', 'meta+shift+z'], save: ['ctrl+s', 'meta+s'], refresh: ['f5', 'meta+r'],
   new_tab: ['ctrl+t', 'meta+t'], close_tab: ['ctrl+w', 'meta+w'], reopen_tab: ['ctrl+shift+t', 'meta+shift+t'],
   next_tab: ['ctrl+tab', 'ctrl+tab'], prev_tab: ['ctrl+shift+tab', 'ctrl+shift+tab'], switch_window: ['alt+tab', 'meta+tab'],
-  fullscreen: ['f11', 'ctrl+meta+f'], zoom_in: ['ctrl+plus', 'meta+plus'], zoom_out: ['ctrl+minus', 'meta+minus'], find: ['ctrl+f', 'meta+f']
+  fullscreen: ['f11', 'ctrl+meta+f'], zoom_in: ['ctrl+plus', 'meta+plus'], zoom_out: ['ctrl+minus', 'meta+minus'], find: ['ctrl+f', 'meta+f'],
+  back: ['alt+left', 'meta+left'], forward: ['alt+right', 'meta+right'], scroll_down: ['pagedown', 'pagedown'], scroll_up: ['pageup', 'pageup'],
+  top: ['ctrl+home', 'meta+up'], bottom: ['ctrl+end', 'meta+down'], address_bar: ['ctrl+l', 'meta+l'], new_window: ['ctrl+n', 'meta+n']
 };
 
 // ── Conferme nella finestra che ha chiesto ───────────────────────────
@@ -398,6 +400,8 @@ const ACTIONS = {
       return opened.ok ? opened : { ok: false, error: `${cap(name)} non è aperto.` };
     }
     await B.focus(w);
+    lastExternal = w;
+    lastExternalAt = Date.now();
     return { ok: true, say: `Ecco ${prettyName(w)}.`, data: { title: w.title } };
   },
 
@@ -453,7 +457,8 @@ const ACTIONS = {
   async keys({ combo, shortcut }) {
     const keys = shortcut ? (SHORTCUTS[shortcut] || [])[B.name === 'mac' ? 1 : 0] : combo;
     if (!keys) return { ok: false, error: 'Scorciatoia sconosciuta.' };
-    await B.focusExternal(lastExternal, isOurs);
+    const target = await B.focusExternal(lastExternal, isOurs);
+    if (target && B.name === 'windows' && !(await isFront(target))) return { ok: false, error: frontError(target) };
     await B.keys(keys);
     return { ok: true, say: '' };
   },
@@ -463,6 +468,7 @@ const ACTIONS = {
     if (!t) return { ok: false, error: 'Niente da scrivere.' };
     const target = await B.focusExternal(lastExternal, isOurs);
     if (!target && B.name === 'windows') return { ok: false, error: 'Non c\'è una finestra in cui scrivere.' };
+    if (target && B.name === 'windows' && !(await isFront(target))) return { ok: false, error: frontError(target) };
     await B.typeText(t + (enter ? '\n' : ''));
     return { ok: true, say: '', data: { window: target ? target.title : '' } };
   },
@@ -565,11 +571,102 @@ const ACTIONS = {
     return { ok: r.code === 0, say: r.code === 0 ? 'Fatto.' : 'Il comando ha dato errore.', data: { output, code: r.code }, error: r.code === 0 ? undefined : (r.err || output || 'codice ' + r.code).slice(0, 400) };
   },
 
+  // ── dentro le finestre: pulsanti, link, campi, testo (anche nel browser) ──
+  async ui_click({ name }, sender) {
+    const w = await uiTarget();
+    let hit = await B.uiClick(w, String(name || ''), false);
+    // l'elemento si preme solo col mouse: serve la finestra davanti
+    if (hit && hit.needFront) {
+      if (!(await isFront(w))) return { ok: false, error: frontError(w) };
+      hit = await B.uiClick(w, String(name || ''), true);
+    }
+    if (!hit) return { ok: false, error: `Non trovo «${name}» in questa finestra.` };
+    return { ok: true, say: hit.name ? `Premo «${hit.name}».` : 'Fatto.', data: hit };
+  },
+
+  async ui_type({ field, text, enter, replace }) {
+    const t = String(text || '');
+    if (!t) return { ok: false, error: 'Niente da scrivere.' };
+    const w = await uiTarget();
+    if (field) {
+      let hit = null;
+      for (const name of fieldNames(field)) { hit = await B.uiSetField(w, name, t, replace !== false); if (hit) break; }
+      if (!hit) return { ok: false, error: `Non trovo il campo «${field}».` };
+      if (hit.mode === 'set') {
+        if (enter) { if (await isFront(w)) await B.keys('enter'); else return { ok: false, error: frontError(w) }; }
+        return { ok: true, say: '', data: { field: hit.name } };
+      }
+      // il campo vuole la tastiera: solo se la finestra è davvero davanti
+      if (!(await isFront(w))) return { ok: false, error: frontError(w) };
+      await sleep(80);
+      if (replace !== false) await B.keys(SHORTCUTS.select_all[B.name === 'mac' ? 1 : 0]);
+    } else if (!(await isFront(w))) {
+      return { ok: false, error: frontError(w) };
+    }
+    await B.typeText(t + (enter ? '\n' : ''));
+    return { ok: true, say: '', data: { field: field || '' } };
+  },
+
+  async ui_read({ max }) {
+    const w = await uiTarget(false);
+    const text = String(await B.uiRead(w, Math.min(20000, max || 8000)) || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+    if (!text) return { ok: false, error: 'In questa finestra non trovo testo da leggere.' };
+    return { ok: true, say: text, data: { title: w.title, text } };
+  },
+
+  async ui_elements({ max }) {
+    const w = await uiTarget(false);
+    const list = await B.uiList(w, max || 80);
+    if (!list.length) return { ok: false, error: 'In questa finestra non trovo pulsanti o campi.' };
+    return { ok: true, say: list.map(e => `${e.kind}: ${e.name || '(senza nome)'}`).join('\n'), data: { title: w.title, elements: list } };
+  },
+
   async look_screen({ question }) {
     const r = await lookScreen(question);
     return { ok: true, say: r.text, data: r };
   }
 };
+
+// nomi con cui un campo può comparire nella pagina ("ricerca" → "Cerca", "Search"…)
+const FIELD_SYNONYMS = [
+  [/^(ricerca|cerca|search)$/i, ['cerca', 'ricerca', 'search', 'cerca su google']],
+  [/^(indirizzo|barra degli indirizzi|url)$/i, ['barra degli indirizzi e di ricerca', 'indirizzo', 'address and search bar', 'url']],
+  [/^(e-?mail|mail|posta)$/i, ['email', 'e-mail', 'indirizzo email', 'posta elettronica', 'mail']],
+  [/^(password|parola d'ordine)$/i, ['password', 'passwd']],
+  [/^(utente|nome utente|username)$/i, ['nome utente', 'username', 'utente', 'email o nome utente']],
+  [/^(messaggio|testo)$/i, ['messaggio', 'scrivi un messaggio', 'testo', 'message']],
+  [/^(oggetto)$/i, ['oggetto', 'subject']],
+  [/^(destinatario|a)$/i, ['a', 'destinatari', 'to']]
+];
+function fieldNames(field) {
+  const f = String(field).trim();
+  for (const [rx, names] of FIELD_SYNONYMS) if (rx.test(f)) return [f].concat(names.filter(n => n !== f.toLowerCase()));
+  return [f];
+}
+
+// la finestra è davvero in primo piano? (Windows non sempre concede il primo piano a chi è dietro)
+async function isFront(w) {
+  if (B.name !== 'windows') return true;
+  const fg = await B.foreground().catch(() => null);
+  return !!(fg && fg.id && fg.id === w.id);
+}
+function frontError(w) {
+  return `Windows non mi lascia portare davanti «${String(w.title || '').slice(0, 60)}»: cliccaci sopra e ripeti il comando.`;
+}
+
+// la finestra su cui agire: quella in primo piano che non è SAVIA (portata davanti se serve)
+async function uiTarget(bringFront) {
+  if (!B.uiClick) throw new Error(`Su ${B.label} premere pulsanti e leggere le pagine non è ancora disponibile.`);
+  let w = bringFront === false ? (await trackForeground(), lastExternal) : await B.focusExternal(lastExternal, isOurs);
+  // nessuna finestra in primo piano (per esempio appena dopo lo sblocco): la prima visibile dall'alto
+  if (!w || !w.id) {
+    const top = (await windowsList().catch(() => [])).find(x => !x.minimized);
+    if (top) { w = top; lastExternal = top; lastExternalAt = Date.now(); if (bringFront !== false) await B.focus(top).catch(() => {}); }
+  }
+  if (!w || !w.id) throw new Error('Non c\'è una finestra su cui agire.');
+  if (bringFront !== false) await sleep(120);
+  return w;
+}
 
 async function run(req, sender) {
   const action = req && req.action;
@@ -579,7 +676,7 @@ async function run(req, sender) {
   try {
     const result = await fn(req, sender);
     result.ms = Date.now() - t0;
-    if (!['list_windows', 'active_window', 'search_files', 'list_dir', 'read_file', 'look_screen', 'clipboard'].includes(action)) {
+    if (!['list_windows', 'active_window', 'search_files', 'list_dir', 'read_file', 'look_screen', 'clipboard', 'ui_read', 'ui_elements'].includes(action)) {
       audit('pc:' + action, Object.assign({}, req, { content: undefined }), result.ok ? 'ok' : (result.error || 'errore'));
     }
     return result;

@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>S.A.V.I.A. - News Feed</title>
+  <title>Notizie · S.A.V.I.A</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="style.css">
   <style>
@@ -70,146 +70,96 @@
     .nws-log-clear { padding: 8px 6px 4px; }
     .nws-log-clear .hud-action-btn { padding: 6px 8px; font-size: 9px; }
   </style>
+  <link rel="stylesheet" href="hud.css">
+  <link rel="stylesheet" href="pages.css">
 </head>
-<body>
+<body class="jarvis tool-page" data-page="news.html">
 
-  <header id="hud-header">
-    <div class="header-left">
-      <span class="system-status-indicator blink"></span>
-      <span class="system-title">S.A.V.I.A</span>
-      <span class="system-version">v4.0.0</span>
+  <header id="hud-top">
+    <div class="top-brand">
+      <span class="top-mark" aria-hidden="true"></span>
+      <span class="top-name">S.A.V.I.A</span>
+      <span class="top-page">Notizie</span>
     </div>
-
-    <div class="header-center">
-      <span class="breadcrumb">Savia · Notizie</span>
-    </div>
-
-    <div class="header-right">
-      <button class="hud-action-btn-primary" onclick="window.location.href='index.html'" style="font-size:9px;padding:4px 10px;margin-right:10px;"><i class="fas fa-comment-dots"></i> Chat</button>
-      <div id="clock-display">00:00:00</div>
-      <div class="window-controls">
-        <button class="win-btn" id="btn-minimize" title="Minimize">&#9472;</button>
-        <button class="win-btn" id="btn-maximize" title="Maximize">&#9633;</button>
-        <button class="win-btn" id="btn-close" title="Close">&#10005;</button>
-      </div>
+    <div class="top-actions">
+      <button class="top-btn" id="btn-minimize" type="button" title="Riduci a icona" aria-label="Riduci a icona"><i class="fas fa-minus"></i></button>
+      <button class="top-btn" id="btn-maximize" type="button" title="Ingrandisci" aria-label="Ingrandisci"><i class="far fa-square"></i></button>
+      <button class="top-btn top-close" id="btn-close" type="button" title="Chiudi" aria-label="Chiudi"><i class="fas fa-xmark"></i></button>
     </div>
   </header>
 
   <main id="app-workspace">
 
-    <aside id="left-sidebar">
-      <div class="nav-rail-header">
-        <div class="nav-rail-logo"><i class="fas fa-brain"></i></div>
-        <span class="nav-rail-title">Savia</span>
-      </div>
-      <div class="nav-rail-items">
-        <div class="nav-rail-section-label">Principale</div>
-        <div class="nav-rail-item" onclick="window.location.href='index.html'">
-          <div class="nav-icon"><i class="fas fa-terminal"></i></div>
-          <div class="nav-label"><span class="nav-label-main">Chat</span><span class="nav-label-sub">AI Chat HUD</span></div>
-        </div>
-        <div class="nav-rail-item" onclick="window.location.href='terminal.html'">
-          <div class="nav-icon"><i class="fas fa-folder-open"></i></div>
-          <div class="nav-label"><span class="nav-label-main">Terminale</span><span class="nav-label-sub">File Explorer &amp; Terminal</span></div>
-        </div>
-        <div class="nav-rail-divider"></div>
-        <div class="nav-rail-section-label">Moduli</div>
-        
-        
-        
-        
-        <div class="nav-rail-item" onclick="window.location.href='globe.html'">
-          <div class="nav-icon"><i class="fas fa-globe"></i></div>
-          <div class="nav-label"><span class="nav-label-main">Mondo</span><span class="nav-label-sub">World Time &amp; Weather</span></div>
-        </div>
-        <div class="nav-rail-item" onclick="window.location.href='knowledge.html'">
-          <div class="nav-icon"><i class="fas fa-database"></i></div>
-          <div class="nav-label"><span class="nav-label-main">Conoscenza</span><span class="nav-label-sub">RAG Document Store</span></div>
-        </div>
-        
-        
-        <div class="nav-rail-item active">
-          <div class="nav-icon"><i class="fas fa-newspaper"></i></div>
-          <div class="nav-label"><span class="nav-label-main">Notizie</span><span class="nav-label-sub">Tech &amp; AI Monitor</span></div>
-        </div>
-      </div>
-      <div class="nav-rail-footer">
-        <div class="nav-rail-item" style="opacity:0.4;cursor:default;">
-          <div class="nav-icon"><i class="fas fa-shield-alt"></i></div>
-          <div class="nav-label"><span class="nav-label-main">Locale</span><span class="nav-label-sub">127.0.0.1</span></div>
-        </div>
-      </div>
-    </aside>
+    <nav id="hud-rail" aria-label="Pagine">
+      <button class="rail-btn" data-open="index.html" type="button" aria-label="Nucleo"><i class="fas fa-atom"></i><span class="rail-tip">Nucleo</span></button>
+      <button class="rail-btn" data-open="terminal.html" type="button" aria-label="Terminale"><i class="fas fa-terminal"></i><span class="rail-tip">Terminale</span></button>
+      <button class="rail-btn" data-open="editor.html" type="button" aria-label="Editor"><i class="fas fa-code"></i><span class="rail-tip">Editor</span></button>
+      <span class="rail-gap" aria-hidden="true"></span>
+      <button class="rail-btn" data-open="globe.html" type="button" aria-label="Mondo"><i class="fas fa-earth-europe"></i><span class="rail-tip">Mondo</span></button>
+      <button class="rail-btn" data-open="knowledge.html" type="button" aria-label="Conoscenza"><i class="fas fa-database"></i><span class="rail-tip">Conoscenza</span></button>
+      <button class="rail-btn" data-open="news.html" type="button" aria-label="Notizie"><i class="fas fa-newspaper"></i><span class="rail-tip">Notizie</span></button>
+      <button class="rail-btn" data-open="stats.html" type="button" aria-label="Prestazioni"><i class="fas fa-wave-square"></i><span class="rail-tip">Prestazioni</span></button>
+    </nav>
 
     <section id="central-core-container">
       <div class="view-panel flex-grow-column" id="news-app">
 
-        <div class="hud-panel-flat news-banner">
-          <div class="news-banner-icon"><i class="fas fa-newspaper"></i></div>
-          <div class="news-banner-text">
-            <div class="news-banner-title">Notizie</div>
-            <div class="news-banner-sub">Feed live da Hacker News, DEV Community e Google News IT. Il monitor in background avvisa quando escono nuove notizie.</div>
+        <header class="page-head">
+          <div>
+            <h1 class="page-title">Notizie</h1>
+            <p class="page-sub">Tecnologia e intelligenza artificiale da Hacker News, DEV e Google News. Se lo vuoi, Savia ti avvisa da sola quando esce qualcosa di nuovo.</p>
           </div>
-          <div style="text-align:right;margin-left:auto;">
-            <div class="item-status online" id="news-status-dot"></div>
-            <div class="system-status-text" id="news-status-text" style="font-size:9px;">CONNESSO</div>
+          <div class="page-actions">
+            <span class="nws-status" id="news-status-text" aria-live="polite"></span>
+            <span id="news-status-dot" hidden></span>
+            <button class="hud-action-btn-primary" id="news-refresh" type="button"><i class="fas fa-rotate"></i> Aggiorna</button>
           </div>
-        </div>
+        </header>
 
         <div class="news-toolbar">
-          <div class="news-tabbar" id="news-tabs">
-            <button class="nws-tab active" data-cat="ALL">Tutte</button>
-            <button class="nws-tab" data-cat="AI">AI</button>
-            <button class="nws-tab" data-cat="TECH">Tech</button>
+          <div class="news-tabbar" id="news-tabs" role="tablist" aria-label="Argomento">
+            <button class="nws-tab active" data-cat="ALL" type="button">Tutte</button>
+            <button class="nws-tab" data-cat="AI" type="button">Intelligenza artificiale</button>
+            <button class="nws-tab" data-cat="TECH" type="button">Tecnologia</button>
           </div>
-          <div id="news-sources">
-            <label class="nws-src-chip"><input type="checkbox" value="hn" checked /> HACKER NEWS</label>
+          <div id="news-sources" aria-label="Fonti">
+            <label class="nws-src-chip"><input type="checkbox" value="hn" checked /> Hacker News</label>
             <label class="nws-src-chip"><input type="checkbox" value="devto" checked /> DEV</label>
-            <label class="nws-src-chip"><input type="checkbox" value="gnews" checked /> GOOGLE NEWS IT</label>
+            <label class="nws-src-chip"><input type="checkbox" value="gnews" checked /> Google News</label>
           </div>
-          <input type="text" id="news-search" class="hud-input" placeholder="Filtra notizie..." />
-          <button class="hud-action-btn-primary" id="news-refresh"><i class="fas fa-sync-alt"></i> AGGIORNA</button>
+          <input type="search" id="news-search" class="hud-input" placeholder="Filtra per parola" aria-label="Filtra le notizie" />
         </div>
 
         <div class="news-monitor">
-          <label><input type="checkbox" id="news-monitor-toggle" /> MONITOR SEGNALAZIONI</label>
-          <span class="nws-status" id="news-monitor-status">MONITOR ATTIVO</span>
-          <label>INTERVALLO <select id="news-interval" class="hud-select">
-            <option value="5">5 min</option>
-            <option value="10" selected>10 min</option>
-            <option value="15">15 min</option>
-            <option value="30">30 min</option>
-            <option value="60">60 min</option>
+          <label><input type="checkbox" id="news-monitor-toggle" /> Avvisami delle notizie nuove</label>
+          <label>ogni <select id="news-interval" class="hud-select" aria-label="Ogni quanto controllare">
+            <option value="5">5 minuti</option>
+            <option value="10" selected>10 minuti</option>
+            <option value="15">15 minuti</option>
+            <option value="30">30 minuti</option>
+            <option value="60">ora</option>
           </select></label>
-          <label><input type="checkbox" id="news-speak" checked /> AVVISA VOCALMENTE</label>
+          <label><input type="checkbox" id="news-speak" checked /> anche a voce</label>
+          <span class="nws-status" id="news-monitor-status"></span>
         </div>
 
         <div class="nws-layout">
-          <div class="nws-feed-pane hud-panel">
+          <section class="nws-feed-pane hud-panel" aria-labelledby="news-h">
             <div class="panel-header">
-              <h2>ULTIME NOTIZIE</h2>
-              <span class="sub-header-telemetry" id="news-count">0 notizie</span>
+              <h2 id="news-h">Ultime notizie</h2>
+              <span class="sub-header-telemetry" id="news-count"></span>
             </div>
             <div class="panel-content scrollable" id="news-feed">
-              <div class="yt-loading"><i class="fas fa-spinner fa-pulse"></i> Caricamento…</div>
+              <div class="empty-note">Carico le notizie…</div>
             </div>
-          </div>
+          </section>
 
-          <div class="nws-side-pane">
-            <div class="hud-panel nws-log-box">
-              <div class="nws-box-head"><span>ULTIME SEGNALAZIONI</span><span class="sub-header-telemetry">S.A.V.I.A WATCHDOG</span></div>
+          <aside class="nws-side-pane">
+            <section class="hud-panel nws-log-box" aria-labelledby="news-log-h">
+              <div class="nws-box-head"><span id="news-log-h">Avvisi ricevuti</span></div>
               <div class="nws-box-body" id="news-log"></div>
-            </div>
-            <div class="hud-panel nws-monitor-box">
-              <div class="nws-box-head"><span>COME FUNZIONA</span></div>
-              <div class="nws-box-body" style="padding:10px;font-family:var(--font-mono);font-size:10px;color:rgba(255,255,255,0.55);line-height:1.6;">
-                Il watchdog gira nella finestra principale e controlla le sorgenti ogni pochi minuti.<br><br>
-                Quando trova notizie nuove su <b style="color:var(--accent-gold);">Tech</b> o <b style="color:var(--accent-purple);">AI</b>, S.A.V.I.A ti avvisa con una notifica di sistema, un toast e la voce.<br><br>
-                Il canale vocale <b style="color:var(--accent-cyan);">"apri le notizie"</b> apre questa pagina.<br><br>
-                Le notizie già lette non vengono ripetute.
-              </div>
-            </div>
-          </div>
+            </section>
+          </aside>
         </div>
 
       </div>
@@ -227,5 +177,6 @@
   <script src="stt-local.js"></script>
   <script src="page-voice.js"></script>
   <script src="nav-windows.js"></script>
+  <script src="page-chrome.js"></script>
 </body>
 </html>
