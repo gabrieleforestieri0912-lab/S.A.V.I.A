@@ -52,12 +52,7 @@ let onEvent = null; // callback (event, payload) verso main → UI
 
 function setConfig(patch) {
   cfg = { ...cfg, ...(patch || {}) };
-  // Retrocompat: il vecchio brainHost ollama (localhost:11434) viene mappato su xKiro
-  if (patch && patch.brainHost && /localhost|11434|ollama/i.test(patch.brainHost) && !(patch.brainBaseUrl || patch.brainApiKey)) {
-    cfg.brainBaseUrl = 'https://api.xkiro.com/v1';
-    cfg.brainHost = 'https://api.xkiro.com/v1';
-  }
-  if (patch && patch.brainModel === 'mistral') cfg.brainModel = 'qwen/qwen3.7-max:free';
+  if (patch && patch.brainBaseUrl) cfg.brainHost = patch.brainBaseUrl;
 }
 function setEventSink(cb) { onEvent = cb; }
 function emit(type, payload) {
@@ -71,8 +66,8 @@ function status() {
     publicUrl,
     tunnelStatus,
     activeCalls: activeSessions.size,
-    sttModel: cfg.sttModel,
-    sttReady: cfg.sttReady,
+    sttModel: stt.status().model,
+    sttReady: stt.status().ready,
     brainHost: cfg.brainHost,
     brainModel: cfg.brainModel,
     hasTwilio: !!(cfg.twilioAccountSid && cfg.twilioAuthToken && cfg.twilioPhoneNumber),
@@ -151,43 +146,20 @@ function rms(pcm16) {
 }
 
 // ============================================================
-// STT — Whisper locale (transformers.js, onnxruntime-node)
+// STT — delegato al motore Whisper condiviso (src/main/stt.js)
 // ============================================================
-let sttPipeline = null;
+const stt = require('./main/stt');
 
 async function ensureSTT() {
-  if (sttPipeline) return { ok: true };
-  try {
-    emit('stt', { status: 'loading', message: 'Caricamento modello Whisper locale...' });
-    const { pipeline, env } = await import('@huggingface/transformers');
-    if (cfg.sttCacheDir) env.cacheDir = cfg.sttCacheDir;
-    sttPipeline = await pipeline('automatic-speech-recognition', cfg.sttModel, {
-      dtype: 'q8',
-      device: 'cpu'
-    });
-    cfg.sttReady = true;
-    emit('stt', { status: 'ready', message: 'Modello STT pronto (' + cfg.sttModel + ')' });
-    return { ok: true };
-  } catch (e) {
-    cfg.sttReady = false;
-    emit('stt', { status: 'error', message: 'STT non disponibile: ' + (e.message || e) });
-    return { ok: false, error: e.message };
-  }
+  const r = await stt.ensure();
+  cfg.sttReady = !!r.ok;
+  return r;
 }
 
 async function transcribe(pcm16) {
-  if (!sttPipeline) {
-    const r = await ensureSTT();
-    if (!r.ok) return '';
-  }
-  const audio = int16ToFloat32(pcm16);
-  try {
-    const out = await sttPipeline(audio, { language: cfg.sttLanguage, task: 'transcribe' });
-    return (out && out.text ? out.text : '').trim();
-  } catch (e) {
-    emit('call', { type: 'error', message: 'STT error: ' + e.message });
-    return '';
-  }
+  const r = await stt.transcribe(pcm16);
+  if (!r.ok && r.error) emit('call', { type: 'error', message: 'STT error: ' + r.error });
+  return r.text || '';
 }
 
 // ============================================================
@@ -195,8 +167,7 @@ async function transcribe(pcm16) {
 // ============================================================
 function brainBase() {
   const b = cfg.brainBaseUrl || cfg.brainHost || 'https://api.xkiro.com/v1';
-  if (/localhost|11434|ollama/i.test(b)) return 'https://api.xkiro.com/v1';
-  return String(b).replace(/\/$/, '');
+  return String(b).replace(/\/+$/, '');
 }
 
 function brainKey() {
@@ -212,7 +183,7 @@ async function askBrain(session, text) {
 
   try {
     const key = brainKey();
-    if (!key) throw new Error('chiave xKiro mancante (xkiroApiKey)');
+    if (!key) throw new Error('chiave API del provider AI mancante');
     const res = await fetch(brainBase() + '/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },

@@ -1,36 +1,62 @@
 /**
- * S.A.V.I.A - Local Speech-To-Text (fallback offline)
+ * S.A.V.I.A — Ascolto locale (microfono + VAD + Whisper)
  *
- * Mic (getUserMedia) + VAD su RMS -> PCM16 @16kHz -> IPC -> Whisper
- * (transformers.js / onnxruntime-node nel main process).
+ * Mic (getUserMedia) → AudioWorklet → VAD adattivo → PCM16 @16 kHz → IPC →
+ * Whisper nel main process. Nessuna dipendenza dal cloud.
  *
- * Il cloud Speech-to-Text di Chromium va spesso in "retry" di rete (in
- * particolare su protocolli custom): questo modulo lo sostituisce con
- * trascrizione locale, senza dipendenze di rete.
+ * Rispetto alla versione precedente:
+ *  - il microfono resta aperto (niente riaperture a ogni frase)
+ *  - VAD con soglia adattiva al rumore di fondo e isteresi
+ *  - pre-roll: l'inizio della frase non viene più tagliato
+ *  - l'audio della frase è continuo (prima venivano scartati i frame
+ *    sotto soglia, e Whisper riceveva parole spezzate)
+ *  - si può continuare a parlare mentre la frase precedente viene trascritta
+ *
+ * API: window.LocalSTT
+ *   supported() · ensureModel() · start(opts) · stop() · isRunning()
+ *   setGate('open'|'barge'|'muted') · setEndSilence(ms) · level() · devices()
+ *   opts: { onUtterance(text, meta), onSpeechStart(), onSpeechEnd(), onStatus(s), onError(err) }
  */
 (function () {
+  'use strict';
+
   const TARGET_RATE = 16000;
-  const VAD_THRESHOLD = 0.012;
-  const SILENCE_END_MS = 550;
-  const MIN_SPEECH_MS = 200;
-  const MAX_UTTER_MS = 12000;
+  const PRE_ROLL_MS = 450;       // audio conservato prima dell'attacco della voce
+  const START_MS = 90;           // voce continua necessaria per aprire una frase
+  const MIN_SPEECH_MS = 280;     // sotto questa durata è un rumore, non una frase
+  const MAX_UTTER_MS = 20000;
+  const ABS_MIN_THRESHOLD = 0.006;
+  const NOISE_MULT = 3.2;        // soglia = rumore di fondo × NOISE_MULT
+  const BARGE_MULT = 2.6;        // moltiplicatore extra mentre SAVIA parla
 
   let stream = null;
   let audioCtx = null;
-  let zeroGain = null;
-  let processor = null;
+  let source = null;
+  let node = null;
+  let sink = null;
   let running = false;
-  let transcribing = false;
+  let starting = null;
   let modelPromise = null;
+  let callbacks = {};
+  let gate = 'open';
+  let endSilenceMs = 750;
 
+  // stato VAD
+  let noiseFloor = 0.003;
+  let preRoll = [];
+  let preRollMs = 0;
   let utterance = [];
-  let speechMs = 0;
-  let silenceMs = 0;
   let inSpeech = false;
-  let callbacks = { onUtterance: null, onStatus: null };
+  let aboveMs = 0;
+  let voicedMs = 0;
+  let silenceMs = 0;
+  let utterMs = 0;
+  let smoothLevel = 0;
+  let pending = 0;
 
-  function setStatus(s) {
-    if (callbacks.onStatus) callbacks.onStatus(s);
+  function cb(name, a, b) {
+    const fn = callbacks && callbacks[name];
+    if (typeof fn === 'function') { try { fn(a, b); } catch (e) { console.error('LocalSTT callback', name, e); } }
   }
 
   function supported() {
@@ -44,30 +70,59 @@
       if (!window.electronAPI || !window.electronAPI.sttLoad) return { ok: false };
       try {
         const r = await window.electronAPI.sttLoad();
-        return { ok: r && r.ok === true };
+        if (!r || r.ok !== true) modelPromise = null; // riprova alla prossima richiesta
+        return { ok: !!(r && r.ok), model: r && r.model, error: r && r.error };
       } catch (e) {
-        return { ok: false };
+        modelPromise = null;
+        return { ok: false, error: e.message };
       }
     })();
     return modelPromise;
   }
 
-  function resampleTo16k(chunks, sampleRate) {
-      let total = 0;
+  // Trascrizione anticipata: dopo una breve pausa si comincia a trascrivere;
+  // se la pausa diventa la fine della frase il testo è già (quasi) pronto.
+  const SPEC_SILENCE_MS = 320;
+  let spec = null;
+
+  function startSpec(sampleRate) {
+    const pcm = floatToInt16(resampleTo16k(concat(utterance), sampleRate));
+    const job = { stale: false, promise: null };
+    job.promise = window.electronAPI.sttTranscribe(pcm).catch((e) => ({ ok: false, error: e.message }));
+    return job;
+  }
+
+  function resetVad() {
+    if (spec) { spec.stale = true; spec = null; }
+    utterance = [];
+    inSpeech = false;
+    aboveMs = 0;
+    voicedMs = 0;
+    silenceMs = 0;
+    utterMs = 0;
+  }
+
+  function concat(chunks) {
+    let total = 0;
     for (const c of chunks) total += c.length;
-    const mixed = new Float32Array(total);
+    const out = new Float32Array(total);
     let off = 0;
-    for (const c of chunks) { mixed.set(c, off); off += c.length; }
-    if (sampleRate === TARGET_RATE) return mixed;
-    const outLen = Math.round(mixed.length * TARGET_RATE / sampleRate);
-    const out = new Float32Array(outLen);
+    for (const c of chunks) { out.set(c, off); off += c.length; }
+    return out;
+  }
+
+  // Ricampionamento a 16 kHz con media dei campioni (anti-alias semplice)
+  function resampleTo16k(data, sampleRate) {
+    if (sampleRate === TARGET_RATE) return data;
     const ratio = sampleRate / TARGET_RATE;
+    const outLen = Math.floor(data.length / ratio);
+    const out = new Float32Array(outLen);
     for (let i = 0; i < outLen; i++) {
-      const pos = i * ratio;
-      const i0 = Math.floor(pos);
-      const i1 = Math.min(i0 + 1, mixed.length - 1);
-      const frac = pos - i0;
-      out[i] = mixed[i0] + (mixed[i1] - mixed[i0]) * frac;
+      const a = Math.floor(i * ratio);
+      const b = Math.min(data.length, Math.floor((i + 1) * ratio));
+      let sum = 0;
+      for (let j = a; j < b; j++) sum += data[j];
+      out[i] = b > a ? sum / (b - a) : data[a] || 0;
     }
     return out;
   }
@@ -81,101 +136,208 @@
     return out;
   }
 
-  function resetState() {
-    utterance = [];
-    speechMs = 0;
-    silenceMs = 0;
-    inSpeech = false;
-  }
+  async function finishUtterance(sampleRate) {
+    const chunks = utterance;
+    const voiced = voicedMs;
+    const duration = utterMs;
+    const early = spec && !spec.stale ? spec : null;
+    spec = null;
+    resetVad();
+    cb('onSpeechEnd');
+    if (voiced < MIN_SPEECH_MS) return;
 
-  async function endUtterance(sampleRate) {
-    if (transcribing) { resetState(); return; }
-    if (speechMs < MIN_SPEECH_MS) { resetState(); return; }
-    transcribing = true;
-    const audio16 = floatToInt16(resampleTo16k(utterance, sampleRate));
-    resetState();
-    setStatus('ELABORA...');
+    pending++;
+    cb('onStatus', 'Trascrivo…');
     let text = '';
+    let meta = { durationMs: Math.round(duration), ms: 0, ok: true, early: !!early };
     try {
-      const r = await window.electronAPI.sttTranscribe(audio16);
-      if (r && r.ok) text = (r.text || '').trim();
-      else if (r && r.error) console.warn('LocalSTT error:', r.error);
+      // dopo l'inizio della trascrizione anticipata è arrivato solo silenzio: vale quella
+      const r = early ? await early.promise : await window.electronAPI.sttTranscribe(floatToInt16(resampleTo16k(concat(chunks), sampleRate)));
+      if (r && r.ok) { text = (r.text || '').trim(); meta.ms = r.ms || 0; }
+      else { meta.ok = false; meta.error = r && r.error; cb('onError', new Error((r && r.error) || 'trascrizione fallita')); }
     } catch (e) {
-      console.error('LocalSTT transcribe failed', e);
+      meta.ok = false; meta.error = e.message;
+      cb('onError', e);
     }
-    transcribing = false;
-    if (callbacks.onUtterance) callbacks.onUtterance(text);
+    pending--;
+    if (running) cb('onUtterance', text, meta);
   }
 
-  function start(opts) {
-    if (running) return Promise.resolve();
-    callbacks = opts || {};
-    return new Promise((resolve, reject) => {
-      navigator.mediaDevices.getUserMedia({ audio: true })
-        .then((s) => {
-          stream = s;
-          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-          if (audioCtx.resume) audioCtx.resume().catch(() => {});
-          const source = audioCtx.createMediaStreamSource(stream);
-          processor = audioCtx.createScriptProcessor(4096, 1, 1);
-          zeroGain = audioCtx.createGain();
-          zeroGain.gain.value = 0;
-          source.connect(processor);
-          processor.connect(zeroGain);
-          zeroGain.connect(audioCtx.destination);
-          const sampleRate = audioCtx.sampleRate || 48000;
-          const durMs = (4096 / sampleRate) * 1000;
+  function onChunk(data, sampleRate) {
+    if (!running) return;
+    const durMs = (data.length / sampleRate) * 1000;
 
-          processor.onaudioprocess = (e) => {
-            if (!running || transcribing) return;
-            const data = e.inputBuffer.getChannelData(0);
-            let sum = 0;
-            for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
-            const rms = Math.sqrt(sum / data.length);
-            if (rms > VAD_THRESHOLD) {
-              utterance.push(new Float32Array(data));
-              speechMs += durMs;
-              silenceMs = 0;
-              inSpeech = true;
-            } else if (inSpeech) {
-              silenceMs += durMs;
-              if (silenceMs >= SILENCE_END_MS) {
-                endUtterance(sampleRate);
-                inSpeech = false;
-              }
-            }
-            if (inSpeech && speechMs >= MAX_UTTER_MS) {
-              endUtterance(sampleRate);
-              inSpeech = false;
-            }
-          };
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+    const rms = Math.sqrt(sum / data.length);
+    smoothLevel += (Math.min(1, rms * 9) - smoothLevel) * 0.35;
 
-          running = true;
-          setStatus('LOCAL STT');
-          resolve(true);
-        })
-        .catch((err) => reject(err));
+    if (gate === 'muted') {
+      if (inSpeech || utterance.length) resetVad();
+      preRoll = []; preRollMs = 0;
+      return;
+    }
+
+    let threshold = Math.max(ABS_MIN_THRESHOLD, noiseFloor * NOISE_MULT);
+    if (gate === 'barge') threshold *= BARGE_MULT;
+
+    if (!inSpeech) {
+      // il rumore di fondo si aggiorna solo fuori dalle frasi: sale piano, scende in fretta
+      if (rms < noiseFloor) noiseFloor += (rms - noiseFloor) * 0.25;
+      else if (rms < threshold) noiseFloor += (rms - noiseFloor) * 0.02;
+      noiseFloor = Math.max(0.0008, Math.min(0.05, noiseFloor));
+
+      preRoll.push(data);
+      preRollMs += durMs;
+      while (preRollMs > PRE_ROLL_MS && preRoll.length > 1) preRollMs -= (preRoll.shift().length / sampleRate) * 1000;
+
+      if (rms > threshold) aboveMs += durMs; else aboveMs = Math.max(0, aboveMs - durMs * 0.5);
+      if (aboveMs >= START_MS) {
+        inSpeech = true;
+        utterance = preRoll;
+        utterMs = preRollMs;
+        voicedMs = aboveMs;
+        silenceMs = 0;
+        preRoll = []; preRollMs = 0;
+        cb('onSpeechStart');
+      }
+      return;
+    }
+
+    utterance.push(data);
+    utterMs += durMs;
+    if (rms > threshold * 0.6) { // isteresi: per restare "in voce" basta meno energia
+      voicedMs += durMs;
+      silenceMs = 0;
+      if (spec) { spec.stale = true; spec = null; }   // ha ripreso a parlare
+    } else {
+      silenceMs += durMs;
+      if (!spec && silenceMs >= SPEC_SILENCE_MS && voicedMs >= MIN_SPEECH_MS && endSilenceMs > SPEC_SILENCE_MS + 150 && pending === 0) {
+        spec = startSpec(sampleRate);
+      }
+    }
+    if (silenceMs >= endSilenceMs || utterMs >= MAX_UTTER_MS) finishUtterance(sampleRate);
+  }
+
+  async function openGraph() {
+    const deviceId = (function () { try { return localStorage.getItem('savia-mic-device') || ''; } catch (e) { return ''; } })();
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+    if (deviceId) audio.deviceId = { exact: deviceId };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio });
+    } catch (e) {
+      if (!deviceId) throw e;
+      // il dispositivo salvato non c'è più: torna a quello di sistema
+      try { localStorage.removeItem('savia-mic-device'); } catch (_) { /* ignore */ }
+      delete audio.deviceId;
+      stream = await navigator.mediaDevices.getUserMedia({ audio });
+    }
+
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    try { audioCtx = new Ctx({ sampleRate: TARGET_RATE }); } catch (e) { audioCtx = new Ctx(); }
+    if (audioCtx.state === 'suspended') { try { await audioCtx.resume(); } catch (e) { /* ignore */ } }
+    const sampleRate = audioCtx.sampleRate || 48000;
+
+    source = audioCtx.createMediaStreamSource(stream);
+    sink = audioCtx.createGain();
+    sink.gain.value = 0; // il microfono non deve mai uscire dalle casse
+    sink.connect(audioCtx.destination);
+
+    let worklet = false;
+    if (audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+      try {
+        await audioCtx.audioWorklet.addModule('vad-worklet.js');
+        node = new AudioWorkletNode(audioCtx, 'savia-capture', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
+        node.port.onmessage = (e) => onChunk(e.data, sampleRate);
+        worklet = true;
+      } catch (e) {
+        console.warn('LocalSTT: AudioWorklet non disponibile, uso ScriptProcessor', e);
+      }
+    }
+    if (!worklet) {
+      node = audioCtx.createScriptProcessor(1024, 1, 1);
+      node.onaudioprocess = (e) => onChunk(new Float32Array(e.inputBuffer.getChannelData(0)), sampleRate);
+    }
+    source.connect(node);
+    node.connect(sink);
+
+    // Microfono scollegato/sostituito: chiudi e segnala, chi ascolta riapre
+    stream.getAudioTracks().forEach((t) => {
+      t.onended = () => { if (running) { stop(); cb('onError', Object.assign(new Error('microfono scollegato'), { name: 'TrackEnded' })); } };
     });
   }
 
-  function stop() {
-    if (processor) {
-      try { processor.disconnect(); } catch (e) {}
-      try { processor.onaudioprocess = null; } catch (e) {}
-      processor = null;
-    }
-    if (zeroGain) { try { zeroGain.disconnect(); } catch (e) {} zeroGain = null; }
-    if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
-    if (stream) {
-      try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
-      stream = null;
-    }
-    running = false;
-    transcribing = false;
-    resetState();
+  function start(opts) {
+    callbacks = opts || callbacks || {};
+    if (running) return Promise.resolve(true);
+    if (starting) return starting;
+    starting = (async () => {
+      try {
+        await openGraph();
+        resetVad();
+        preRoll = []; preRollMs = 0;
+        running = true;
+        cb('onStatus', 'In ascolto');
+        ensureModel();
+        return true;
+      } catch (e) {
+        closeGraph();
+        throw e;
+      } finally {
+        starting = null;
+      }
+    })();
+    return starting;
   }
 
-  function isRunning() { return running; }
+  function closeGraph() {
+    if (node) {
+      try { node.disconnect(); } catch (e) { /* ignore */ }
+      if (node.port) node.port.onmessage = null;
+      node.onaudioprocess = null;
+      node = null;
+    }
+    if (source) { try { source.disconnect(); } catch (e) { /* ignore */ } source = null; }
+    if (sink) { try { sink.disconnect(); } catch (e) { /* ignore */ } sink = null; }
+    if (audioCtx) { try { audioCtx.close(); } catch (e) { /* ignore */ } audioCtx = null; }
+    if (stream) {
+      try { stream.getTracks().forEach((t) => { t.onended = null; t.stop(); }); } catch (e) { /* ignore */ }
+      stream = null;
+    }
+  }
 
-  window.LocalSTT = { supported, ensureModel, start, stop, isRunning };
+  function stop() {
+    running = false;
+    closeGraph();
+    resetVad();
+    preRoll = []; preRollMs = 0;
+    smoothLevel = 0;
+  }
+
+  function setGate(mode) {
+    gate = (mode === 'muted' || mode === 'barge') ? mode : 'open';
+    if (gate === 'muted') { resetVad(); preRoll = []; preRollMs = 0; }
+  }
+
+  // Scarta la frase in corso (es. quando SAVIA inizia a parlare)
+  function flush() { resetVad(); preRoll = []; preRollMs = 0; }
+
+  function setEndSilence(ms) { endSilenceMs = Math.max(300, Math.min(2500, ms || 750)); }
+
+  async function devices() {
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      return list.filter(d => d.kind === 'audioinput' && d.deviceId !== 'communications')
+        .map(d => ({ id: d.deviceId, label: d.label || 'Microfono' }));
+    } catch (e) { return []; }
+  }
+
+  window.LocalSTT = {
+    supported, ensureModel, start, stop, flush, setGate, setEndSilence, devices,
+    isRunning: () => running,
+    isSpeechActive: () => inSpeech,
+    isBusy: () => pending > 0,
+    level: () => (running && gate !== 'muted' ? smoothLevel : 0),
+    noiseFloor: () => noiseFloor
+  };
 })();

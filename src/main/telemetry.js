@@ -7,6 +7,8 @@
 // ============================================================
 
 const os = require('os');
+const fs = require('fs');
+const path = require('path');
 const { exec } = require('child_process');
 const { ipcMain } = require('electron');
 const { promisify } = require('util');
@@ -30,7 +32,28 @@ function getCpuUsage() {
   return { idle: totalIdle / cpus.length, total: totalTick / cpus.length };
 }
 
+// batteria su macOS (pmset) e Linux (/sys/class/power_supply)
+async function refreshBatteryUnix() {
+  try {
+    if (process.platform === 'darwin') {
+      const { stdout } = await execAsync('pmset -g batt', { timeout: 5000 });
+      const m = stdout.match(/(\d+)%;\s*([\w ]+);/);
+      lastBattery = m ? { present: true, percent: Number(m[1]), charging: /^(charging|charged|finishing)/i.test(m[2]), status: m[2] } : { present: false };
+      return;
+    }
+    const base = '/sys/class/power_supply';
+    const bat = fs.readdirSync(base).find(n => /^BAT/i.test(n));
+    if (!bat) { lastBattery = { present: false }; return; }
+    const read = (f) => { try { return fs.readFileSync(path.join(base, bat, f), 'utf8').trim(); } catch (e) { return ''; } };
+    const status = read('status');
+    lastBattery = { present: true, percent: Number(read('capacity')) || null, charging: /charging|full/i.test(status) && !/discharging/i.test(status), status };
+  } catch (e) {
+    lastBattery = { present: false };
+  }
+}
+
 async function refreshBattery() {
+  if (process.platform !== 'win32') return refreshBatteryUnix();
   try {
     const { stdout } = await execAsync(
       `powershell -NoProfile -Command "Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object EstimatedChargeRemaining,BatteryStatus | ConvertTo-Json -Compress"`,

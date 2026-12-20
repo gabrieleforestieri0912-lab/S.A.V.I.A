@@ -1,248 +1,102 @@
 /**
- * S.A.V.I.A - Lightweight Page Voice Listener
- * Loads on ALL secondary pages. Listens for voice commands and forwards them
- * to index.html via IPC for processing by the full voice-control.js
- * (wake word, action dispatch, AI chat).
+ * S.A.V.I.A - Voce nelle finestre secondarie
  *
- * Engine order: Web Speech API (cloud) → Whisper locale via LocalSTT (offline).
- * This file is intentionally minimal — no TTS, no state machine.
- * Just STT → IPC → index.html handles everything.
+ * Un pulsante microfono "tocca e parla": registra una frase, la trascrive
+ * con Whisper sul PC (LocalSTT) e la inoltra alla finestra principale, che
+ * la esegue sapendo da quale pagina arriva.
+ *
+ * L'ascolto continuo con parola di attivazione resta alla finestra
+ * principale: qui il microfono si apre solo mentre il pulsante è acceso,
+ * così la stessa frase non viene mai eseguita due volte.
  */
 (function () {
   'use strict';
 
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!window.electronAPI || !window.electronAPI.sendVoiceFromPage) return;
 
-  // Don't double-init on index.html (it has full voice-control.js)
   const page = (window.location.pathname.split('/').pop() || '').toLowerCase();
   if (page === 'index.html' || page === '' || page === '/') return;
 
-  const hasLocal = !!(window.LocalSTT && window.LocalSTT.supported && window.LocalSTT.supported());
-  if (!SR && !hasLocal) return;
+  const STT = window.LocalSTT;
+  if (!STT || !STT.supported || !STT.supported()) return;
 
-  function useLocalEngine() {
-    return !SR && hasLocal;
-  }
-
-  let recognition = null;
-  let listening = false;
+  const LISTEN_TIMEOUT_MS = 10000;
   let fab = null;
   let active = false;
+  let timer = null;
 
-  function normalizeText(text) {
-    return text.toLowerCase()
-      .replace(/\./g, '')
-      .replace(/[!\?,\-]/g, ' ')
-      .replace(/\s+/g, ' ')
+  // "Savia, apri il terminale" → "apri il terminale"
+  function stripWakeWord(text) {
+    return String(text || '')
+      .replace(/^\s*(?:hey|ehi|ei|ok|okay|ciao)?[\s,]*(?:savia|sabia|xavia|zavia|savvia)[\s,.!?:;-]*/i, '')
       .trim();
   }
 
-  const WAKE_WORDS = ['hey savia', 'ehi savia', 'savia', 's.a.v.i.a.', 'save ya'];
-
-  function containsWakeWord(text) {
-    const norm = normalizeText(text);
-    return WAKE_WORDS.some(w => norm.includes(w));
+  function paint() {
+    if (!fab) return;
+    const color = active ? '#fff1c9' : '#ffab2e';
+    fab.style.borderColor = color;
+    fab.style.color = active ? '#1a0d02' : color;
+    fab.style.background = active ? '#ffc552' : 'rgba(10,8,6,0.88)';
+    fab.style.boxShadow = active ? '0 0 0 5px rgba(255,197,82,0.18), 0 0 24px rgba(255,154,31,0.6)' : '0 0 10px rgba(255,171,46,0.25)';
+    fab.title = active ? 'Ti ascolto… tocca per annullare' : 'Tocca e parla a Savia';
   }
 
-  function extractCommand(text) {
-    const norm = normalizeText(text);
-    for (const w of WAKE_WORDS) {
-      const idx = norm.indexOf(w);
-      if (idx >= 0) {
-        const cmd = text.substring(idx + w.length).trim();
-        if (cmd) return cmd;
-      }
-    }
-    return text.trim();
+  function stop() {
+    active = false;
+    clearTimeout(timer);
+    try { STT.stop(); } catch (e) { /* ignore */ }
+    paint();
   }
 
-  function forwardCommand(text) {
-    if (!text || !text.trim()) return;
-    window.electronAPI.sendVoiceFromPage({
-      command: text.trim(),
-      page: page
-    });
+  function start() {
+    if (active) return;
+    active = true;
+    paint();
+    STT.ensureModel().catch(function () { /* lo segnala la finestra principale */ });
+    STT.start({
+      onUtterance: function (text) {
+        if (!active) return;
+        const command = stripWakeWord(text);
+        if (command.length > 1) {
+          window.electronAPI.sendVoiceFromPage({ command: command, page: page });
+          stop();
+        }
+      },
+      onSpeechStart: function () { clearTimeout(timer); timer = setTimeout(stop, 25000); },
+      onError: function () { stop(); }
+    }).then(function (ok) {
+      if (ok === false) { stop(); return; }
+      if (STT.setGate) STT.setGate('open');
+      clearTimeout(timer);
+      timer = setTimeout(stop, LISTEN_TIMEOUT_MS);
+    }).catch(stop);
   }
 
   function createFab() {
     if (fab) return;
-    fab = document.createElement('div');
+    fab = document.createElement('button');
     fab.id = 'savia-page-voice-fab';
+    fab.type = 'button';
+    fab.setAttribute('aria-label', 'Parla a Savia');
     fab.innerHTML = '<i class="fas fa-microphone"></i>';
-    fab.title = 'Voce — tocca per attivare o silenziare';
     Object.assign(fab.style, {
-      position: 'fixed',
-      bottom: '20px',
-      right: '20px',
-      width: '44px',
-      height: '44px',
-      borderRadius: '50%',
-      background: 'rgba(10,12,18,0.85)',
-      border: '2px solid #00ff88',
-      color: '#00ff88',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      cursor: 'pointer',
-      zIndex: '99999',
-      fontSize: '16px',
-      transition: 'all 0.3s ease',
-      boxShadow: '0 0 10px rgba(0,255,136,0.3)'
+      position: 'fixed', bottom: '20px', right: '20px',
+      width: '44px', height: '44px', borderRadius: '50%',
+      border: '1px solid #ffab2e',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      cursor: 'pointer', zIndex: '99999', fontSize: '16px',
+      transition: 'all 0.2s ease'
     });
-    fab.addEventListener('click', toggleListening);
+    fab.addEventListener('click', function () { if (active) stop(); else start(); });
     document.body.appendChild(fab);
+    paint();
   }
 
-  function updateFabState() {
-    if (!fab) return;
-    if (active) {
-      fab.style.borderColor = '#ff3366';
-      fab.style.color = '#ff3366';
-      fab.style.boxShadow = '0 0 15px rgba(255,51,102,0.5)';
-      fab.innerHTML = '<i class="fas fa-microphone-slash"></i>';
-    } else {
-      fab.style.borderColor = '#00ff88';
-      fab.style.color = '#00ff88';
-      fab.style.boxShadow = '0 0 10px rgba(0,255,136,0.3)';
-      fab.innerHTML = '<i class="fas fa-microphone"></i>';
-    }
-  }
+  window.addEventListener('beforeunload', stop);
 
-  // ── Cloud path (Web Speech API) ──────────────────────────────────────
-  function startCloudListening() {
-    if (listening) return;
-    releaseRecognizer();
-
-    const rec = new SR();
-    rec.lang = 'it-IT';
-    rec.continuous = true;
-    rec.interimResults = true;
-    recognition = rec;
-    listening = true;
-    active = true;
-    updateFabState();
-
-    let heardWake = false;
-
-    rec.onresult = function (event) {
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-
-        if (!heardWake) {
-          if (containsWakeWord(transcript)) {
-            heardWake = true;
-            const command = extractCommand(transcript);
-            if (command && command.length > 1) {
-              forwardCommand(command);
-              heardWake = false;
-            }
-          }
-        } else if (event.results[i].isFinal) {
-          const cmd = transcript.trim();
-          if (cmd) forwardCommand(cmd);
-          heardWake = false;
-        }
-      }
-    };
-
-    rec.onerror = function (err) {
-      if (err.error === 'aborted') return;
-      if (err.error === 'not-allowed') {
-        active = false;
-        updateFabState();
-        return;
-      }
-      // Rete inaffidabile (tipico su protocollo savia://) → Whisper locale
-      if (err.error === 'network' && hasLocal) {
-        releaseRecognizer();
-        active = true;
-        startLocalListening();
-        return;
-      }
-      // Auto-restart on other errors
-      if (active) {
-        listening = false;
-        setTimeout(startListening, 500);
-      }
-    };
-
-    rec.onend = function () {
-      listening = false;
-      if (active) {
-        setTimeout(startListening, 200);
-      }
-    };
-
-    try {
-      rec.start();
-    } catch (e) {
-      listening = false;
-    }
-  }
-
-  // ── Local path (Whisper via main process) ────────────────────────────
-  function startLocalListening() {
-    if (listening || !hasLocal) return;
-    window.LocalSTT.ensureModel().catch(() => {});
-    window.LocalSTT.start({
-      onUtterance: function (text) {
-        if (!text) { if (active) setTimeout(startListening, 250); return; }
-        if (containsWakeWord(text)) {
-          const command = extractCommand(text);
-          if (command && command.length > 1) forwardCommand(command);
-        } else if (text.trim().length > 1) {
-          // Senza wake word, inoltra comunque: index.html decide il routing
-          forwardCommand(text.trim());
-        }
-        if (active) setTimeout(startListening, 250);
-      },
-      onStatus: function () {}
-    }).then(function () {
-      listening = true;
-      active = true;
-      updateFabState();
-    }).catch(function () {
-      listening = false;
-      if (active) setTimeout(startListening, 800);
-    });
-  }
-
-  function startListening() {
-    if (listening) return;
-    if (useLocalEngine() || (hasLocal && !SR)) { startLocalListening(); return; }
-    startCloudListening();
-  }
-
-  function stopListening() {
-    active = false;
-    releaseRecognizer();
-    updateFabState();
-  }
-
-  function toggleListening() {
-    if (active) {
-      stopListening();
-    } else {
-      startListening();
-    }
-  }
-
-  function releaseRecognizer() {
-    if (recognition) {
-      try { recognition.onend = null; recognition.abort(); } catch (e) {}
-      recognition = null;
-    }
-    if (window.LocalSTT) { try { window.LocalSTT.stop(); } catch (e) {} }
-    listening = false;
-  }
-
-  // Init
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', createFab);
-  } else {
-    createFab();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', createFab);
+  else createFab();
 })();
 
 // ── Apertura scheda/finestra: attiva le animazioni (html.savia-open)

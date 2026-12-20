@@ -1,45 +1,114 @@
 /**
  * S.A.V.I.A - Cognitive Bridge & Chat Terminal Module
+ *
+ * Chat, collegamento al provider AI (con riserva locale), stand-by.
+ * La sintesi vocale vive in tts.js (window.SaviaTTS).
  */
 
 const terminalLogs = document.getElementById('terminal-logs');
 const terminalInput = document.getElementById('terminal-input');
 const terminalForm = document.getElementById('terminal-input-form');
-
-terminalInput.addEventListener('input', () => {
-  stopSpeaking();
-});
 const typingIndicator = document.getElementById('typing-indicator');
 const systemBridgeStatus = document.getElementById('system-bridge-status');
+const aiStatusDot = document.getElementById('ai-status-dot');
+const aiStatusText = document.getElementById('ai-status-text');
 
-// ── Configurazione runtime (persistita in savia-config.json via IPC) ──
-// Provider AI: xKiro (https://api.xkiro.com/v1 — OpenAI-compatible).
-// La chiave vive in savia-config.json come `xkiroApiKey` (legacy: `openrouterApiKey`).
+// Iniziare a scrivere zittisce la risposta in corso
+terminalInput.addEventListener('input', () => {
+  if (window.SaviaTTS && window.SaviaTTS.isSpeaking()) stopSpeaking();
+});
+
+// ── Provider AI (OpenAI-compatible) ─────────────────────────────────
+// Primario configurabile (savia-config.json: aiBaseUrl / aiApiKey /
+// activeModel; i vecchi campi xkiro* restano letti). Se non risponde e sul
+// PC c'è Ollama, si passa da soli al cervello locale e si torna al primario
+// appena è di nuovo raggiungibile.
+const AI_PRESETS = {
+  xkiro:      { label: 'xKiro',           baseUrl: 'https://api.xkiro.com/v1',     defaultModel: 'qwen/qwen3.7-max:free' },
+  openrouter: { label: 'OpenRouter',      baseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'openrouter/auto' },
+  openai:     { label: 'OpenAI',          baseUrl: 'https://api.openai.com/v1',    defaultModel: 'gpt-4o-mini' },
+  ollama:     { label: 'Ollama (locale)', baseUrl: 'http://127.0.0.1:11434/v1',    defaultModel: 'llama3' }
+};
+
+const aiState = {
+  baseUrl: AI_PRESETS.xkiro.baseUrl,
+  apiKey: '',
+  local: null,          // { baseUrl, apiKey, model } quando la riserva locale è pronta
+  usingLocal: false,
+  localFallback: true,
+  lastLocalTry: 0
+};
+
+function presetFor(url) {
+  return Object.values(AI_PRESETS).find(p => p.baseUrl === url) || null;
+}
+
 function getDefaultModel() {
-  return 'qwen/qwen3.7-max:free';
+  const preset = presetFor(aiState.baseUrl);
+  return preset ? preset.defaultModel : 'qwen/qwen3.7-max:free';
+}
+
+function isLocalUrl(url) { return /\/\/(127\.0\.0\.1|localhost)[:/]/i.test(String(url || '')); }
+
+function primaryKey() {
+  return aiState.apiKey || (isLocalUrl(aiState.baseUrl) ? 'ollama' : '');
 }
 
 function getAiBaseUrl() {
-  if (typeof xkiroBaseUrl !== 'undefined' && xkiroBaseUrl) return xkiroBaseUrl;
-  if (typeof openrouterBaseUrl !== 'undefined' && openrouterBaseUrl) return openrouterBaseUrl;
-  return 'https://api.xkiro.com/v1';
+  return aiState.usingLocal && aiState.local ? aiState.local.baseUrl : aiState.baseUrl;
 }
 
 function getAiApiKey() {
-  if (typeof xkiroApiKey !== 'undefined' && xkiroApiKey) return xkiroApiKey;
-  if (typeof openrouterApiKey !== 'undefined' && openrouterApiKey) return openrouterApiKey;
-  return '';
+  if (aiState.usingLocal && aiState.local) return aiState.local.apiKey;
+  return primaryKey();
 }
 
 function setAiApiKey(v) {
-  xkiroApiKey = v || '';
-  openrouterApiKey = v || ''; // alias legacy
+  aiState.apiKey = v || '';
+  xkiroApiKey = aiState.apiKey;       // alias storici (shared.js)
+  openrouterApiKey = aiState.apiKey;
 }
 
-let activeModel = localStorage.getItem('savia-model') || getDefaultModel();
+function setAiBaseUrl(v) {
+  aiState.baseUrl = String(v || AI_PRESETS.xkiro.baseUrl).trim().replace(/\/+$/, '');
+  xkiroBaseUrl = aiState.baseUrl;
+  openrouterBaseUrl = aiState.baseUrl;
+}
+
+function aiProviderLabel() {
+  if (aiState.usingLocal) return 'Locale';
+  const preset = presetFor(aiState.baseUrl);
+  if (preset) return preset.label.replace(' (locale)', '');
+  try { return new URL(aiState.baseUrl).hostname.replace(/^api\./, ''); } catch (e) { return 'AI'; }
+}
+
+let activeModel = localStorage.getItem('savia-model') || 'qwen/qwen3.7-max:free';
 
 function getActiveModel() {
+  if (aiState.usingLocal && aiState.local) return aiState.local.model;
   return activeModel || getDefaultModel();
+}
+
+function shortModelName(m) {
+  return String(m || '').replace(':free', '').replace(':latest', '').split('/').pop();
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Toglie dalla risposta ciò che non va mostrato né letto
+function cleanAiText(text) {
+  return String(text || '')
+    .replace(/<think>[\s\S]*?(<\/think>|$)/gi, '')
+    .replace(/^\s*\[(PC|SHELL|FILE|TOOL|CMD)\][^\n]*(\n|$)/gim, '')
+    .replace(/(^|\n)\s*\[[A-Za-z]{0,4}$/, '$1')
+    .replace(/\[ACTION:\w+\]/gi, '')
+    .replace(/<\|.*?\|>/g, '');
+}
+
+function formatAiHtml(text) {
+  return escapeHtml(text).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
 }
 
 async function loadRuntimeConfig() {
@@ -47,136 +116,110 @@ async function loadRuntimeConfig() {
     if (window.electronAPI && window.electronAPI.configGet) {
       const cfg = await window.electronAPI.configGet();
       if (cfg) {
-        const key = cfg.xkiroApiKey || cfg.openrouterApiKey || '';
-        if (key) setAiApiKey(key);
-        if (cfg.xkiroBaseUrl) { xkiroBaseUrl = cfg.xkiroBaseUrl; openrouterBaseUrl = cfg.xkiroBaseUrl; }
+        setAiBaseUrl(cfg.aiBaseUrl || cfg.xkiroBaseUrl || AI_PRESETS.xkiro.baseUrl);
+        setAiApiKey(cfg.aiApiKey || cfg.xkiroApiKey || cfg.openrouterApiKey || '');
         if (cfg.activeModel) activeModel = cfg.activeModel;
-        // Voce ElevenLabs da config (la sidebar non ha più impostazioni):
-        // la chiave attiva subito la sintesi di qualità.
-        if (cfg.elevenLabsKey) {
-          ELEVENLABS_API_KEY = cfg.elevenLabsKey;
-          try { localStorage.setItem('elevenlabs-key', cfg.elevenLabsKey); } catch (e) {}
-          useElevenLabs = true;
-          try { localStorage.setItem('use-elevenlabs', 'true'); } catch (e) {}
-          updateElevenLabsUI();
-          fetchElevenLabsVoices();
-        }
-        if (cfg.elevenLabsVoiceId) {
-          elevenLabsVoiceId = cfg.elevenLabsVoiceId;
-          try { localStorage.setItem('elevenlabs-voice-id', cfg.elevenLabsVoiceId); } catch (e) {}
-        }
+        if (cfg.localFallback === false) aiState.localFallback = false;
       }
     }
   } catch (e) { /* ignore */ }
-  aiProvider = 'xkiro';
+  aiProvider = aiProviderLabel().toLowerCase();
   if (!activeModel || activeModel === 'mistral' || activeModel === 'claude-sonnet-4-5' || activeModel === 'nvidia/nemotron-3.5-lightning:free') {
     activeModel = getDefaultModel();
-    localStorage.setItem('savia-model', activeModel);
   }
-  if (window.electronAPI && window.electronAPI.configSet) {
-    try {
-      await window.electronAPI.configSet({
-        aiProvider: 'xkiro',
-        xkiroApiKey: getAiApiKey(),
-        openrouterApiKey: getAiApiKey(),
-        activeModel
-      });
-    } catch (e) { /* ignore */ }
-  }
+  localStorage.setItem('savia-model', activeModel);
 }
 
-// Popola il selettore modello con i modelli disponibili su xKiro (GET /v1/models)
+// Salva il provider scelto dal pannello Impostazioni e riverifica il ponte
+async function saveAiProvider({ baseUrl, apiKey, model, localFallback } = {}) {
+  if (typeof baseUrl === 'string' && baseUrl.trim()) setAiBaseUrl(baseUrl);
+  if (typeof apiKey === 'string') { setAiApiKey(apiKey.trim()); aiState.rejectedKey = null; }
+  if (model) activeModel = model;
+  if (typeof localFallback === 'boolean') aiState.localFallback = localFallback;
+  aiState.usingLocal = false;
+  localStorage.setItem('savia-model', activeModel);
+  if (window.electronAPI && window.electronAPI.configSet) {
+    try {
+      await window.electronAPI.configSet({ aiBaseUrl: aiState.baseUrl, aiApiKey: aiState.apiKey, activeModel, localFallback: aiState.localFallback });
+    } catch (e) { /* ignore */ }
+  }
+  lastBridgeState = null;
+  aiState.lastLocalTry = 0;
+  await checkAiBridge();
+  await refreshModelList();
+  applyModelToUI();
+  return window.saviaAi.state();
+}
+
+window.saviaAi = {
+  presets: AI_PRESETS,
+  state: () => ({
+    baseUrl: aiState.baseUrl, hasKey: !!aiState.apiKey, keyTail: aiState.apiKey ? aiState.apiKey.slice(-4) : '',
+    model: activeModel, activeModel: getActiveModel(),
+    usingLocal: aiState.usingLocal, localFallback: aiState.localFallback,
+    online: aiOnline, label: aiProviderLabel()
+  }),
+  save: saveAiProvider,
+  recheck: () => { lastBridgeState = null; return checkAiBridge(); }
+};
+
+// Popola il selettore modello con i modelli del provider (GET /models)
 async function refreshModelList() {
   const sel = document.getElementById('model-select');
   if (!sel) return;
-  const base = getAiBaseUrl();
-  const key = getAiApiKey();
-  if (!key) {
-    sel.innerHTML = `<option value="${activeModel}">${activeModel} (imposta la chiave xKiro)</option>`;
+  const fill = (models) => {
+    sel.innerHTML = '';
+    for (const m of models) {
+      const o = document.createElement('option');
+      o.value = m; o.textContent = m;
+      sel.appendChild(o);
+    }
     sel.value = activeModel;
-    return;
-  }
+  };
+  const key = primaryKey();
+  // con il fornitore giù (o senza chiave) l'elenco non è interrogabile
+  if (!key || !aiOnline || aiState.usingLocal) { fill([activeModel]); return; }
   try {
-    const res = await fetch(`${base}/models`, {
-      headers: { 'Authorization': `Bearer ${key}` }
-    });
-    if (!res.ok) return;
+    const res = await fetch(`${aiState.baseUrl}/models`, { headers: { 'Authorization': `Bearer ${key}` } });
+    if (!res.ok) { fill([activeModel]); return; }
     const data = await res.json();
     const all = (data.data || []).map(m => m.id).filter(Boolean);
-    if (!all.length) return;
-    // Preferisci i modelli free verificati di xKiro in cima, poi il resto
+    if (!all.length) { fill([activeModel]); return; }
     const preferred = ['qwen/qwen3.7-max:free', 'qwen/qwen3.8-max:free', 'openai/gpt-5.6-sol', 'z-ai/glm-5.2'];
     const models = [...preferred.filter(m => all.includes(m)), ...all.filter(m => !preferred.includes(m))];
-    sel.innerHTML = models.map(m => `<option value="${m}">${m}</option>`).join('');
-    if (models.includes(activeModel)) {
-      sel.value = activeModel;
-    } else {
-      activeModel = models.includes(getDefaultModel()) ? getDefaultModel() : models[0];
-      sel.value = activeModel;
-    }
+    if (!models.includes(activeModel)) activeModel = models.includes(getDefaultModel()) ? getDefaultModel() : models[0];
+    fill(models);
     localStorage.setItem('savia-model', activeModel);
-  } catch (e) { /* ignore */ }
+  } catch (e) { fill([activeModel]); }
 }
 
 function applyModelToUI() {
   const sel = document.getElementById('model-select');
-  if (sel) sel.value = activeModel;
+  if (sel && sel.querySelector(`option[value="${CSS.escape(activeModel)}"]`)) sel.value = activeModel;
   const modelInfo = document.getElementById('chat-model-info');
-  if (modelInfo) modelInfo.textContent = `xKiro · ${activeModel.replace(':free', '')}`;
+  if (modelInfo) { modelInfo.textContent = aiOnline ? shortModelName(getActiveModel()) : ''; modelInfo.style.color = ''; }
   const modelStatus = document.getElementById('model-status-text');
-  if (modelStatus) modelStatus.textContent = activeModel;
+  if (modelStatus) modelStatus.textContent = getActiveModel();
+  document.dispatchEvent(new CustomEvent('savia-ai-status', { detail: window.saviaAi.state() }));
 }
 
 if (document.getElementById('model-select')) {
-  document.getElementById('model-select').addEventListener('change', function() {
+  document.getElementById('model-select').addEventListener('change', function () {
     activeModel = this.value || getDefaultModel();
     localStorage.setItem('savia-model', activeModel);
     if (window.electronAPI && window.electronAPI.configSet) {
       window.electronAPI.configSet({ activeModel }).catch(() => {});
     }
     applyModelToUI();
-    const providerLabel = 'xKiro';
-    addTickerEvent('agent', `Modello AI cambiato (${providerLabel}): ${activeModel}`);
+    addTickerEvent('agent', `Modello AI: ${activeModel}`);
   });
 }
 
-// Campo chiave xKiro nel pannello AI MODEL: salva in savia-config.json e riverifica il ponte
-(function initXkiroKeyInput() {
-  const input = document.getElementById('xkiro-key-input');
-  if (!input) return;
-  const fill = () => {
-    try {
-      const k = getAiApiKey();
-      if (k && !input.value) input.value = k;
-      if (k) input.placeholder = 'xKiro API key impostata ✓ (sk-xt-...' + k.slice(-4) + ')';
-    } catch (e) { /* ignore */ }
-  };
-  setTimeout(fill, 800);
-  setTimeout(fill, 3000);
-  let t = null;
-  input.addEventListener('input', function() {
-    clearTimeout(t);
-    t = setTimeout(async function() {
-      const v = input.value.trim();
-      if (!v || v.length < 8) return;
-      setAiApiKey(v);
-      if (window.electronAPI && window.electronAPI.configSet) {
-        try { await window.electronAPI.configSet({ xkiroApiKey: v, openrouterApiKey: v, aiProvider: 'xkiro' }); } catch (e) {}
-      }
-      input.placeholder = 'xKiro API key impostata ✓';
-      addTickerEvent('agent', 'Chiave xKiro salvata. Riverifico il ponte...');
-      refreshModelList().then(() => { applyModelToUI(); checkAiBridge(); });
-    }, 900);
-  });
-})();
-
 let welcomeSent = sessionStorage.getItem('savia-welcome-sent') === 'true';
-// Flag condivisi per evitare doppio saluto vocale tra benvenuto AI e saluto locale
-window.__saviaWelcomeFirstSentence = false; // true quando il primo token del benvenuto AI è arrivato
-window.__saviaLocalGreetingSpoken = false;  // true quando il saluto locale è stato pronunciato
+// Flag condivisi per evitare il doppio saluto (benvenuto AI / saluto locale)
+window.__saviaWelcomeFirstSentence = false; // true quando il benvenuto AI ha iniziato ad arrivare
+window.__saviaLocalGreetingSpoken = false;  // true quando è stato pronunciato il saluto locale
 
-const aiStatusDot = document.getElementById('ai-status-dot');
-const aiStatusText = document.getElementById('ai-status-text');
 function formatTimestamp() {
   const now = new Date();
   return `[${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}]`;
@@ -207,209 +250,243 @@ function appendLogMessage(sender, text, type) {
   return textEl;
 }
 
+// ── Stato del ponte AI ──────────────────────────────────────────────
 let lastBridgeState = null;
+let bridgeChecking = null;
 
-async function checkAiBridge() {
+function setBridgeUi(kind, text, detail) {
+  // kind: online | local | offline | nokey
+  const colors = { online: 'var(--accent-cyan)', local: 'var(--accent-gold)', offline: 'var(--accent-red)', nokey: 'var(--accent-gold)' };
+  const up = kind === 'online' || kind === 'local';
+  if (systemBridgeStatus) {
+    systemBridgeStatus.textContent = text;
+    systemBridgeStatus.style.color = colors[kind];
+    systemBridgeStatus.dataset.state = kind;
+  }
+  if (aiStatusDot) aiStatusDot.className = 'item-status ' + (up ? 'online' : 'offline');
+  if (aiStatusText) aiStatusText.textContent = text.toLowerCase();
+  if (svcCognitive) {
+    setServiceStatus(svcCognitive, up ? 'online' : (kind === 'nokey' ? 'warning' : 'offline'));
+    const desc = svcCognitive.querySelector('.item-desc');
+    if (desc) { desc.textContent = detail || text; desc.style.color = colors[kind]; }
+  }
+  const initLog = document.getElementById('initialization-log');
+  if (initLog) initLog.textContent = detail || text;
+  document.dispatchEvent(new CustomEvent('savia-ai-status', { detail: Object.assign({ kind, text, detail: detail || text }, window.saviaAi.state()) }));
+}
+
+async function probeModels(baseUrl, key, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms || 6000);
+  try {
+    const res = await fetch(`${baseUrl}/models`, { method: 'GET', headers: { 'Authorization': `Bearer ${key}` }, signal: ctrl.signal });
+    return res.ok;
+  } catch (e) {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Ollama scarica il modello dopo 5 minuti: la domanda dopo una pausa ripartirebbe a freddo.
+// Lo si tiene in memoria 30 minuti dall'ultimo uso (si libera da solo quando SAVIA non serve).
+let lastWarmAt = 0;
+function keepLocalWarm(force) {
+  if (!aiState.local || (!force && Date.now() - lastWarmAt < 60000)) return;
+  lastWarmAt = Date.now();
+  const base = aiState.local.baseUrl.replace(/\/v1\/?$/, '');
+  fetch(`${base}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: aiState.local.model, keep_alive: '30m' })
+  }).catch(() => {});
+}
+
+async function validateKey(key) {
+  try {
+    const res = await fetch(`${aiState.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
+      body: JSON.stringify({ model: activeModel || getDefaultModel(), messages: [{ role: 'user', content: 'ok' }], max_tokens: 1, stream: false }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (res.status === 401 || res.status === 403) return 'rejected';
+    return res.ok ? 'ok' : 'unknown';
+  } catch (e) { return 'unknown'; }
+}
+
+async function tryLocalBrain() {
+  if (!aiState.localFallback || isLocalUrl(aiState.baseUrl)) return false;
+  if (!window.electronAPI || !window.electronAPI.aiLocalEnsure) return false;
+  // se la riserva non c'è, non ritentare a ogni giro
+  if (!aiState.local && Date.now() - aiState.lastLocalTry < 60000) return false;
+  aiState.lastLocalTry = Date.now();
+  try {
+    const r = await window.electronAPI.aiLocalEnsure();
+    if (r && r.ok) { aiState.local = { baseUrl: r.baseUrl, apiKey: r.apiKey, model: r.model }; return true; }
+  } catch (e) { /* ignore */ }
+  aiState.local = null;
+  return false;
+}
+
+async function runBridgeCheck() {
   const startTime = Date.now();
-  const endpointDesc = 'xKiro (api.xkiro.com)';
-  const providerName = 'xKiro';
-  const base = getAiBaseUrl();
-  const key = getAiApiKey();
-  if (!key) {
-    aiOnline = false;
-    systemBridgeStatus.textContent = 'Chiave mancante';
-    systemBridgeStatus.style.color = 'var(--accent-gold)';
-    systemBridgeStatus.style.textShadow = 'none';
-    if (aiStatusDot) aiStatusDot.className = 'item-status offline';
-    if (aiStatusText) aiStatusText.textContent = 'chiave xKiro mancante';
-    if (svcCognitive) {
-      setServiceStatus(svcCognitive, 'warning');
-      const desc = svcCognitive.querySelector('.item-desc');
-      if (desc) { desc.textContent = 'Imposta la chiave xKiro'; desc.style.color = 'var(--accent-gold)'; }
+  const key = primaryKey();
+  let primaryOk = key && aiState.rejectedKey !== key ? await probeModels(aiState.baseUrl, key) : false;
+  // l'elenco modelli risponde anche con una chiave sbagliata: la chiave si prova una volta con una richiesta minima
+  if (primaryOk && aiState.validatedKey !== key) {
+    const auth = await validateKey(key);
+    if (auth === 'rejected') { aiState.rejectedKey = key; primaryOk = false; }
+    else if (auth === 'ok') aiState.validatedKey = key;
+  }
+  const duration = Date.now() - startTime;
+  const wasOnline = aiOnline;
+  const wasLocal = aiState.usingLocal;
+
+  if (primaryOk) {
+    aiOnline = true;
+    aiState.usingLocal = false;
+    setBridgeUi('online', aiProviderLabel(), `${aiProviderLabel()} · ${shortModelName(activeModel)}`);
+    if (fillPing) fillPing.style.width = `${Math.min(100, Math.max(5, Math.round(duration / 8)))}%`;
+    if (txtPingLoad) txtPingLoad.textContent = `${duration} ms`;
+    if (lastBridgeState !== 'online') {
+      addTickerEvent('agent', `${aiProviderLabel()} collegato (${shortModelName(activeModel)}).`);
+      if (wasLocal && typeof showToast === 'function') showToast('Provider AI di nuovo raggiungibile.', 'success', 3000);
+      applyModelToUI();
     }
-    const initLog = document.getElementById('initialization-log');
-    if (initLog && initLog.textContent.includes('Connessione')) {
-      initLog.textContent = 'In attesa della chiave xKiro (sk-xt-...) dal pannello Modello AI.';
-    }
-    lastBridgeState = false;
+    lastBridgeState = 'online';
     return;
   }
-  try {
-    const res = await fetch(`${base}/models`, {
-      method: 'GET',
-      headers: { 'Authorization': `Bearer ${key}` }
-    });
-    if (res.ok) {
-      const duration = Date.now() - startTime;
-      const wasOffline = !aiOnline;
-      aiOnline = true;
-      if (wasOffline && lastBridgeState === false && typeof sendNotification === 'function') {
-        sendNotification('Savia online.', 'success', 3000);
+
+  const primaryName = presetFor(aiState.baseUrl) ? presetFor(aiState.baseUrl).label : 'Il provider AI';
+  if (await tryLocalBrain()) {
+    aiOnline = true;
+    aiState.usingLocal = true;
+    setBridgeUi('local', 'Riserva locale', `Riserva locale · ${shortModelName(aiState.local.model)}`);
+    if (fillPing) fillPing.style.width = '4%';
+    if (txtPingLoad) txtPingLoad.textContent = 'locale';
+    if (lastBridgeState !== 'local') {
+      // carica subito il modello in memoria: la prima risposta non parte a freddo
+      keepLocalWarm();
+      addTickerEvent('agent', `Cervello locale attivo (${aiState.local.model}).`);
+      if (typeof showToast === 'function') {
+        showToast(key && aiState.rejectedKey === key ? `${primaryName} ha rifiutato la chiave API: uso il modello locale ${shortModelName(aiState.local.model)}. Aggiorna la chiave nelle Impostazioni.`
+                : key ? `${primaryName} non risponde: uso il modello locale ${shortModelName(aiState.local.model)}.`
+                      : `Chiave API mancante: uso il modello locale ${shortModelName(aiState.local.model)}.`, 'warn', 6000);
       }
-      systemBridgeStatus.textContent = 'Online';
-      systemBridgeStatus.style.color = 'var(--accent-cyan)';
-      systemBridgeStatus.style.textShadow = 'none';
-
-      if (aiStatusDot) aiStatusDot.className = 'item-status online';
-      if (aiStatusText) aiStatusText.textContent = 'online';
-
-      if (svcCognitive) {
-        setServiceStatus(svcCognitive, 'online');
-        const desc = svcCognitive.querySelector('.item-desc');
-        if (desc) { desc.textContent = `${activeModel} · ${duration}ms`; desc.style.color = 'var(--accent-cyan)'; }
-      }
-
-      fillPing.style.width = `${Math.min(100, Math.max(5, Math.round(duration / 2)))}%`;
-      txtPingLoad.textContent = `${duration} ms`;
-
-      const initLog = document.getElementById('initialization-log');
-      if (initLog && initLog.textContent.includes('Connessione')) {
-        initLog.textContent = `Online · ${activeModel}`;
-        addTickerEvent('agent', `${activeModel} collegato.`);
-      }
-
-      if (!welcomeSent) sendWelcomeMessage();
-
-      lastBridgeState = true;
-
-      if (Math.random() > 0.8) {
-        addTickerEvent('agent', `Bridge ping verified (${providerName}). Latency: ${duration} ms.`);
-      }
-    } else {
-      throw new Error(`Bridge responded with status ${res.status}`);
+      applyModelToUI();
     }
-  } catch (error) {
-    aiOnline = false;
-    if (lastBridgeState !== false) {
-      if (typeof sendNotification === 'function') sendNotification('Savia non connessa.', 'error', 8000);
-    }
-    systemBridgeStatus.textContent = 'Non connesso';
-    systemBridgeStatus.style.color = 'var(--accent-red)';
-    systemBridgeStatus.style.textShadow = 'none';
-
-    if (aiStatusDot) aiStatusDot.className = 'item-status offline';
-    if (aiStatusText) aiStatusText.textContent = 'non connesso';
-
-    if (svcCognitive) {
-      setServiceStatus(svcCognitive, 'offline');
-      const desc = svcCognitive.querySelector('.item-desc');
-      if (desc) { desc.textContent = 'Non connesso'; desc.style.color = 'var(--accent-red)'; }
-    }
-
-    fillPing.style.width = '0%';
-    txtPingLoad.textContent = '--';
-
-    lastBridgeState = false;
-
-    const initLog = document.getElementById('initialization-log');
-    if (initLog && initLog.textContent.includes('Connessione')) {
-      initLog.textContent = 'Non connesso — verifica chiave e modello.';
-      addTickerEvent('warn', 'Connessione al modello non riuscita.');
-    }
+    lastBridgeState = 'local';
+    return;
   }
+
+  aiOnline = false;
+  aiState.usingLocal = false;
+  if (!key) setBridgeUi('nokey', 'Chiave AI mancante', 'Imposta la chiave API nelle Impostazioni');
+  else if (aiState.rejectedKey === key) setBridgeUi('nokey', 'Chiave AI rifiutata', `${primaryName} ha rifiutato la chiave API: aggiornala nelle Impostazioni`);
+  else setBridgeUi('offline', 'AI non raggiungibile', `${primaryName} non raggiungibile`);
+  applyModelToUI();
+  if (fillPing) fillPing.style.width = '0%';
+  if (txtPingLoad) txtPingLoad.textContent = '--';
+  if (lastBridgeState !== 'offline') {
+    if (wasOnline && typeof showToast === 'function') showToast('Nucleo AI non raggiungibile.', 'error', 6000);
+    addTickerEvent('sys', key ? `${primaryName} non raggiungibile.` : 'Chiave API del provider AI mancante.');
+  }
+  lastBridgeState = 'offline';
 }
 
-// Reduced from 1000ms: AI bridge is already running after facial login, no need to wait long
-setTimeout(checkAiBridge, 200);
-setInterval(checkAiBridge, 8000);
+function checkAiBridge() {
+  if (!bridgeChecking) bridgeChecking = runBridgeCheck().finally(() => { bridgeChecking = null; });
+  return bridgeChecking;
+}
 
-// Benvenuto immediato: parte subito all'avvio, senza aspettare il primo ping
-// del ponte. Se il bridge è lento o offline, scatta il saluto locale (vedi sotto).
-if (!welcomeSent) setTimeout(() => { sendWelcomeMessage(); }, 100);
-
-// Carica config persistita + popola il selettore modelli all'avvio
-loadRuntimeConfig().then(() => {
+// Config → primo controllo del ponte → elenco modelli → benvenuto.
+loadRuntimeConfig().then(async () => {
+  await checkAiBridge();
   refreshModelList();
   applyModelToUI();
+  if (!welcomeSent) sendWelcomeMessage();
 });
+setInterval(checkAiBridge, 12000);
 
-// Funzione unificata per streaming chat — xKiro (OpenAI-compatible /v1/chat/completions)
+let responseAbort = null;
+// Interrompe la risposta in corso: usato dall'interruzione a voce e da "stop"
+window.saviaAbortResponse = function () {
+  if (responseAbort) { try { responseAbort.abort(); } catch (e) { /* ignore */ } responseAbort = null; }
+};
+
+// Streaming chat — endpoint OpenAI-compatible /chat/completions
 async function streamAiChatCompletion({ messages, onToken, signal }) {
-  {
-    const url = `${getAiBaseUrl()}/chat/completions`;
-    const headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${getAiApiKey()}`,
-      'HTTP-Referer': 'https://github.com/savia',
-      'X-Title': 'S.A.V.I.A'
-    };
+  const url = `${getAiBaseUrl()}/chat/completions`;
+  const headers = {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${getAiApiKey()}`
+  };
+  if (/openrouter\.ai/i.test(url)) { headers['HTTP-Referer'] = 'https://github.com/savia'; headers['X-Title'] = 'S.A.V.I.A'; }
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: getActiveModel(),
-        messages,
-        stream: true
-      }),
-      signal
-    });
+  const response = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ model: getActiveModel(), messages, stream: true }),
+    signal
+  });
 
-    if (!response.ok) {
-      let errText = '';
-      try {
-        const errJson = await response.json();
-        if (errJson.error && errJson.error.message) {
-          errText = errJson.error.message;
-        } else if (errJson.message) {
-          errText = errJson.message;
-        } else {
-          errText = JSON.stringify(errJson);
-        }
-      } catch {
-        errText = await response.text();
-      }
-
-      throw new Error(`xKiro API error (${response.status}): ${errText}`);
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    streamActive = true;
-
+  if (!response.ok) {
+    let errText = '';
     try {
-      while (true) {
-        await waitIfStandby();
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop();
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith(':')) continue;
-          if (trimmed === 'data: [DONE]') continue;
-          if (trimmed.startsWith('data: ')) {
-            try {
-              const jsonChunk = JSON.parse(trimmed.slice(6));
-              const delta = jsonChunk.choices?.[0]?.delta?.content;
-              if (delta) {
-                onToken(delta);
-              }
-            } catch (jsonErr) {
-              console.warn('SSE parse error:', jsonErr);
-            }
-          }
-        }
+      const body = await response.text();
+      try {
+        const errJson = JSON.parse(body);
+        errText = (errJson.error && (errJson.error.message || errJson.error)) || errJson.message || body;
+      } catch (e) {
+        // pagina HTML d'errore (es. Cloudflare 52x): tieni solo il titolo
+        const title = body.match(/<title>([^<]*)<\/title>/i);
+        errText = title ? title[1] : body.replace(/<[^>]*>/g, ' ');
       }
+    } catch (e) { /* ignore */ }
+    errText = String(errText).replace(/\s+/g, ' ').trim().slice(0, 160);
+    const err = new Error(`${aiProviderLabel()} ha risposto ${response.status}${errText ? ': ' + errText : ''}`);
+    err.status = response.status;
+    throw err;
+  }
 
-      if (buffer.trim() && buffer.trim().startsWith('data: ') && buffer.trim() !== 'data: [DONE]') {
-        try {
-          const jsonChunk = JSON.parse(buffer.trim().slice(6));
-          const delta = jsonChunk.choices?.[0]?.delta?.content;
-          if (delta) onToken(delta);
-        } catch (e) {}
-      }
-    } finally {
-      streamActive = false;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  streamActive = true;
+
+  const handleLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith(':') || trimmed === 'data: [DONE]') return;
+    if (!trimmed.startsWith('data:')) return;
+    try {
+      const jsonChunk = JSON.parse(trimmed.slice(5).trim());
+      const delta = jsonChunk.choices?.[0]?.delta?.content;
+      if (delta) onToken(delta);
+    } catch (jsonErr) { /* riga parziale o keep-alive */ }
+  };
+
+  try {
+    while (true) {
+      await waitIfStandby();
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) handleLine(line);
     }
+    if (buffer.trim()) handleLine(buffer);
+  } finally {
+    streamActive = false;
   }
 }
 
+// ── Benvenuto ───────────────────────────────────────────────────────
+let welcomeAbort = null;
+
 async function sendWelcomeMessage() {
+  if (!aiOnline || window.__saviaLocalGreetingSpoken) return;
   welcomeSent = true; sessionStorage.setItem('savia-welcome-sent', 'true');
 
   // Attesa memoria con timeout: il benvenuto non deve mai bloccarsi in attesa.
@@ -417,104 +494,110 @@ async function sendWelcomeMessage() {
     const memTimeout = new Promise(resolve => setTimeout(resolve, 1500));
     await Promise.race([window.memoryLoadedPromise.catch(() => null), memTimeout]);
   }
+  if (window.__saviaLocalGreetingSpoken) return;
 
-  const systemContent = getAgentPrompt();
   const history = buildConversationHistory();
-  
-  const welcomePrompt = (history.length > 0 
-    ? 'Your optical and neural systems have just reactivated. Generate a short welcome back greeting for your creator. You perfectly remember our previous conversations (present in long-term memory above). Be informal, compliant, and in a cyberpunk style, avoiding mechanical summaries.'
-    : 'Your optical and neural systems have just activated for the first time. Generate a welcome greeting for your creator. Be cyberpunk but natural.') + '\n\nGreet the user according to the time of day in the style of JARVIS from Iron Man (e.g. "Good morning sir" in the morning, "Good evening sir" in the evening). Reply to the user in the language they used.';
+  const now = new Date();
+  const welcomePrompt = (history.length > 0
+    ? 'I tuoi sistemi si sono appena riattivati. Saluta il tuo creatore: ricordi le conversazioni precedenti (in memoria qui sopra), ma non riassumerle.'
+    : 'I tuoi sistemi si sono appena attivati per la prima volta. Saluta il tuo creatore.') +
+    ` Sono le ${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}. Saluta in italiano nello stile di JARVIS (es. "Buongiorno, sir"), in una o due frasi brevi, senza markdown: il testo verrà letto ad alta voce.`;
 
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  let firstTokenTimer = null;
+  const controller = new AbortController();
+  welcomeAbort = controller;
+  const firstTokenTimer = setTimeout(() => { try { controller.abort(); } catch (e) { /* ignore */ } }, 9000);
+  let rowEl = null;
 
   try {
     const streamTextRef = appendLogMessage('savia', '', 'ai');
+    rowEl = streamTextRef.parentNode;
+    let raw = '';
     let spokenCursor = 0;
-
-    if (controller) {
-      firstTokenTimer = setTimeout(() => { try { controller.abort(); } catch (e) {} }, 12000);
-    }
 
     await streamAiChatCompletion({
       messages: [
-        { role: 'system', content: systemContent },
+        { role: 'system', content: getAgentPrompt() },
         ...history,
         { role: 'user', content: welcomePrompt }
       ],
-      signal: controller ? controller.signal : undefined,
+      signal: controller.signal,
       onToken: (token) => {
-        streamTextRef.textContent += token;
+        raw += token;
+        const shown = cleanAiText(raw);
+        streamTextRef.textContent = shown;
         terminalLogs.scrollTop = terminalLogs.scrollHeight;
-        if (!window.__saviaWelcomeFirstSentence) {
+        if (shown.trim() && !window.__saviaWelcomeFirstSentence) {
           window.__saviaWelcomeFirstSentence = true;
-          if (firstTokenTimer) { clearTimeout(firstTokenTimer); firstTokenTimer = null; }
+          clearTimeout(firstTokenTimer);
         }
-        if (!window.__saviaLocalGreetingSpoken) {
-          spokenCursor = speakStreamedSentences(streamTextRef.textContent, spokenCursor);
-        }
+        if (!window.__saviaLocalGreetingSpoken) spokenCursor = speakStreamedSentences(shown, spokenCursor);
       }
     });
 
-    const fullResponse = streamTextRef.textContent.trim();
-    if (!fullResponse) return;
-
-    let cleanedText = fullResponse.replace(/\[TOOL\].*/gi, '').replace(/<\|.*?\|>/g, '').trim();
-    cleanedText = cleanedText.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-    streamTextRef.innerHTML = cleanedText;
-
-    // Pronuncia l'eventuale coda residua non ancora letta durante lo stream.
+    const cleaned = cleanAiText(raw).trim();
+    if (!cleaned) { rowEl.remove(); return; }
+    streamTextRef.innerHTML = formatAiHtml(cleaned);
     if (!window.__saviaLocalGreetingSpoken) {
-      const remaining = streamTextRef.textContent.slice(spokenCursor);
+      const remaining = cleaned.slice(Math.min(spokenCursor, cleaned.length));
       if (remaining.trim()) queueSpeak(remaining);
     }
-
-    playAudio(audioClick);
-    addTickerEvent('agent', `S.A.V.I.A online. Benvenuto generato.`);
-    document.dispatchEvent(new CustomEvent('savia-response-complete', {
-      detail: { query: '', response: streamTextRef.textContent }
-    }));
+    document.dispatchEvent(new CustomEvent('savia-message', { detail: { role: 'savia', text: cleaned } }));
   } catch (e) {
-    welcomeSent = false; sessionStorage.setItem('savia-welcome-sent', 'false');
     streamActive = false;
-    // Fallback: saluto locale immediato con voce, così non resta mai muto né bloccato.
-    if (typeof window.__saviaBootGreeting === 'function') window.__saviaBootGreeting();
+    // benvenuto AI non riuscito: togli la riga vuota, ci pensa il saluto locale
+    if (rowEl && !rowEl.querySelector('.log-text').textContent.trim()) rowEl.remove();
+    if (typeof window.__saviaBootGreeting === 'function' && !document.getElementById('boot-overlay')) window.__saviaBootGreeting();
   } finally {
-    if (firstTokenTimer) clearTimeout(firstTokenTimer);
+    clearTimeout(firstTokenTimer);
+    welcomeAbort = null;
   }
 }
 
-// Build conversation history for AI context window
-function buildConversationHistory(maxPairs = 4) {
+// Contesto di conversazione per il modello
+function buildConversationHistory(maxPairs = 3) {
   try {
     const data = typeof memoryData !== 'undefined' ? memoryData : null;
     if (!data || !data.conversations || !data.conversations.length) return [];
-    
-    // Get the most recent maxPairs conversations and reverse them to make them chronological (oldest first)
+
+    // le più recenti, riordinate in senso cronologico (prima le più vecchie)
     const recentConvs = data.conversations.slice(0, maxPairs).reverse();
-    
+
     const history = [];
     for (const conv of recentConvs) {
       if (!conv.messages || !conv.messages.length) continue;
       for (const msg of conv.messages) {
         const role = msg.sender === 'savia' ? 'assistant' : 'user';
-        history.push({ role, content: msg.text.substring(0, 1000) });
+        history.push({ role, content: String(msg.text || '').substring(0, 600) });
       }
     }
-    return history.slice(-20); // last 20 messages max
+    return history.slice(-8);
   } catch { return []; }
 }
 
+// ── Invio di un messaggio (tastiera o voce) ─────────────────────────
 terminalForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const query = terminalInput.value.trim();
   const sourcePage = e.detail && e.detail.sourcePage;
+  const isVoice = !!(e.detail && e.detail.isVoice);
   if (!query) return;
 
-  // Fast path STAND BY: interrompe prima di fermare la sintesi corrente,
-  // così "pausa"/"ricomincia" agiscono sull'azione in corso.
+  const userLine = isVoice ? `[VOCE] ${escapeHtml(query)}` : escapeHtml(query);
+
+  if (window.saviaConfirm && window.saviaConfirm.pending()) {
+    const answer = window.saviaConfirm.parseAnswer(query);
+    if (answer !== null) {
+      terminalInput.value = '';
+      appendLogMessage('user', userLine, 'user');
+      window.saviaConfirm.answer(answer);
+      document.dispatchEvent(new CustomEvent('savia-response-complete', { detail: { query, response: null, confirm: true } }));
+      return;
+    }
+  }
+
+  // Fast path STAND BY: "pausa"/"riprendi"/"stop" agiscono sull'azione in corso.
   if (handleStandbyCommand(query)) {
-    appendLogMessage('user', query, 'user');
+    appendLogMessage('user', userLine, 'user');
     terminalInput.value = '';
     playAudio(audioClick);
     document.dispatchEvent(new Event('savia-standby-command'));
@@ -522,175 +605,314 @@ terminalForm.addEventListener('submit', async (e) => {
   }
 
   resetStandby();
+  window.saviaAbortResponse();
   stopSpeaking();
-
   playAudio(audioClick);
 
-  const isVoice = (e.detail && e.detail.isVoice);
-  appendLogMessage('user', isVoice ? `[VOCE] ${query}` : query, 'user');
+  appendLogMessage('user', userLine, 'user');
+  document.dispatchEvent(new CustomEvent('savia-message', { detail: { role: 'user', text: query, voice: isVoice } }));
   terminalInput.value = '';
 
-  // Fast path: if query is an action command, execute and skip AI
-  if (detectAndExecuteAction(query, sourcePage)) {
-    document.dispatchEvent(new CustomEvent('savia-response-complete', {
-      detail: { query, response: null }
-    }));
+  const complete = (response, error) => {
+    document.dispatchEvent(new CustomEvent('savia-response-complete', { detail: { query, response: response || null, error: error || null } }));
+  };
+
+  // Fast path: comando d'azione riconosciuto → esegue e salta l'AI
+  if (detectAndExecuteAction(query, sourcePage)) { complete(null); return; }
+
+  // Comandi sul PC che non hanno bisogno di pensare: millisecondi, niente AI
+  if (window.SaviaIntents) {
+    let r = null;
+    try {
+      r = await window.SaviaIntents.run(query, { isVoice, onProgress: showWorking });
+    } catch (err) { r = null; }
+    if (r && r.handled) {
+      reportIntent(r, isVoice);
+      complete(r.say, r.ok ? null : (r.cancelled ? 'cancelled' : 'action'));
+      return;
+    }
+  }
+
+  // Un controllo al volo: il ponte può essere appena tornato (o c'è il modello locale)
+  if (!aiOnline) await checkAiBridge();
+  if (!aiOnline) {
+    playAudio(audioBeep);
+    const noKey = !primaryKey();
+    const rejected = !noKey && aiState.rejectedKey === primaryKey();
+    const msg = noKey
+      ? 'Manca la chiave API del provider AI: impostala da Impostazioni.'
+      : rejected ? `${aiProviderLabel()} ha rifiutato la chiave API (non valida o disattivata). Aggiornala nelle Impostazioni. I comandi sul PC funzionano comunque.`
+      : `Il nucleo AI (${aiProviderLabel()}) non è raggiungibile in questo momento.`;
+    appendLogMessage('sys_err', escapeHtml(msg), 'error');
+    document.dispatchEvent(new CustomEvent('savia-message', { detail: { role: 'error', text: msg } }));
+    if (isVoice || autoSpeak) queueSpeak(noKey ? 'Manca la chiave del provider AI, sir.' : 'Il nucleo neurale non è raggiungibile in questo momento, sir.');
+    complete(null, 'offline');
     return;
   }
 
+  await answerWithAi(query, { isVoice, complete });
+});
+
+// ── Comandi istantanei: esito in chat, sottotitoli e voce ───────────
+function showWorking(text) {
+  if (typingIndicator) {
+    const label = typingIndicator.querySelector('.indicator-text');
+    if (label) label.textContent = text;
+    typingIndicator.classList.remove('hidden');
+  }
+  if (typeof window.saviaOrbSet === 'function') window.saviaOrbSet('think');
+  document.dispatchEvent(new CustomEvent('savia-working', { detail: { text } }));
+}
+
+function resultsHtml(results) {
+  if (!results || !results.length) return '';
+  return '<div class="file-hits">' + results.map((f, i) =>
+    `<button type="button" class="file-hit" data-path="${escapeHtml(f.path)}" title="${escapeHtml(f.path)}"><b>${i + 1}</b>${escapeHtml(f.name)}</button>`
+  ).join('') + '</div>';
+}
+
+function reportIntent(r, isVoice) {
+  if (typingIndicator) {
+    typingIndicator.classList.add('hidden');
+    const label = typingIndicator.querySelector('.indicator-text');
+    if (label) label.textContent = 'Savia sta elaborando…';
+  }
+  const say = r.say || (r.ok ? 'Fatto.' : 'Non ci sono riuscita.');
+  appendLogMessage('savia', escapeHtml(say) + resultsHtml(r.results), r.ok ? 'ai' : 'error');
+  document.dispatchEvent(new CustomEvent('savia-message', { detail: { role: r.ok || r.cancelled ? 'savia' : 'error', text: say, results: r.results || null, action: true } }));
+  if (typeof window.saviaSfx === 'function') window.saviaSfx(r.ok ? 'done' : 'beep');
+  // a voce si risponde a voce; scrivendo basta vedere l'esito, salvo le domande (ora, schermo…)
+  if (r.say && (isVoice || r.informative)) queueSpeak(r.say);
+}
+
+// clic su un file trovato: si apre (Alt+clic: mostra nella cartella)
+document.addEventListener('click', (e) => {
+  const hit = e.target.closest && e.target.closest('.file-hit');
+  if (!hit || !window.electronAPI || !window.electronAPI.pcRun) return;
+  window.electronAPI.pcRun(e.altKey ? { action: 'reveal', path: hit.dataset.path } : { action: 'open_target', target: hit.dataset.path });
+});
+
+// ── Azioni scritte dall'AI mentre risponde ──────────────────────────
+// [PC] frase in italiano  → stesso interprete dei comandi istantanei
+// [SHELL] comando         → PowerShell (chiede conferma se rischioso)
+// [FILE] percorso         → legge un file
+// [TOOL] websearch:…      → strumenti storici (web, calendario, KB, MCP)
+const TOOL_LINE = /^\s*\[(PC|SHELL|FILE|TOOL)\]\s*:?\s*(.+?)\s*$/i;
+
+async function runToolLine(kind, arg) {
+  kind = kind.toUpperCase();
+  const api = window.electronAPI || {};
+  if (kind === 'PC') {
+    if (!window.SaviaIntents) return { label: arg, ok: false, feedback: 'Controllo del PC non disponibile.' };
+    const r = await window.SaviaIntents.run(arg, {});
+    if (!r.handled) return { label: arg, ok: false, feedback: `Comando [PC] non riconosciuto: «${arg}». Usa [SHELL] con un comando PowerShell.` };
+    const lines = [];
+    if (r.results && r.results.length) lines.push(r.results.map(f => f.path).join('\n'));
+    // le risposte informative tornano al modello; le azioni no (le vede già l'utente)
+    const needsFeedback = !r.ok || r.informative || (r.results && r.results.length);
+    return { label: arg, ok: r.ok, say: r.say, results: r.results, feedback: needsFeedback ? `[PC] ${arg} → ${r.ok ? 'ok' : 'non riuscito'}: ${r.say || ''}${lines.length ? '\n' + lines.join('\n') : ''}` : null };
+  }
+  if (kind === 'SHELL') {
+    if (!api.pcRun) return { label: arg, ok: false, feedback: 'Shell non disponibile.' };
+    const r = await api.pcRun({ action: 'exec', command: arg });
+    const out = r.data && r.data.output ? r.data.output.slice(0, 3500) : '';
+    return { label: arg, ok: !!r.ok, cancelled: r.cancelled, feedback: r.cancelled ? `[SHELL] ${arg} → annullato dall'utente.` : `[SHELL] ${arg} → ${r.ok ? 'completato' : 'errore'}${out ? ':\n' + out : (r.error ? ': ' + r.error : '')}` };
+  }
+  if (kind === 'FILE') {
+    if (!api.pcRun) return { label: arg, ok: false, feedback: 'Lettura file non disponibile.' };
+    const r = await api.pcRun({ action: 'read_file', path: arg.replace(/^["']|["']$/g, '') });
+    return { label: arg, ok: !!r.ok, feedback: r.ok ? `[FILE] ${arg}:\n${r.data.content.slice(0, 6000)}` : `[FILE] ${arg} → ${r.error}` };
+  }
+  // [TOOL] …: un comando per riga
+  const result = await executeAgentTool('[TOOL] ' + arg);
+  return { label: arg, ok: result != null, feedback: result != null ? `[TOOL] ${arg} →\n${String(result).slice(0, 4000)}` : null };
+}
+
+function pcSystemPrompt(context) {
+  const osName = (context && context.os) || 'Windows';
+  const shellName = (context && context.shell) || 'PowerShell';
+  return `\n\nCONTROLLO DEL PC (${osName}, accesso completo)\n` +
+    'Quando l\'utente chiede di fare qualcosa sul computer, fallo invece di spiegare come si fa. Per agire scrivi una riga che inizia con [PC] e il comando in italiano semplice, una riga per azione. Esempi:\n' +
+    '[PC] apri Spotify\n[PC] chiudi Chrome\n[PC] passa a Word\n[PC] volume al 30\n[PC] metti in pausa\n[PC] cerca il file preventivo\n[PC] apri la cartella download\n' +
+    '[PC] apri le impostazioni del Wi-Fi\n[PC] cerca su YouTube musica lofi\n[PC] premi ctrl shift esc\n[PC] digita testo da scrivere nella finestra attiva\n[PC] fai uno screenshot\n[PC] cosa c\'è sullo schermo\n' +
+    `Per tutto il resto usa ${shellName}, un comando per riga, scritto direttamente (senza "${shellName === 'PowerShell' ? 'powershell -Command' : 'bash -c'}"): [SHELL] comando\n` +
+    'Per leggere un file: [FILE] percorso completo\n' +
+    'Per cercare online: [TOOL] websearch: domanda\n' +
+    'Dopo [SHELL], [FILE], [TOOL] e le ricerche ricevi i risultati e continui. ' +
+    'Quando agisci rispondi con una frase brevissima ("Fatto.", "Apro Spotify."). Non mostrare né spiegare i comandi e non chiedere conferma: le azioni rischiose le conferma SAVIA da sola.\n' +
+    (context && context.activeWindow ? `\nFinestra attiva sul PC: «${context.activeWindow}».` : '') +
+    `\nOra: ${new Date().toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`;
+}
+
+async function answerWithAi(query, { isVoice, complete, retried }) {
+  if (aiState.usingLocal) keepLocalWarm(true);
   typingIndicator.classList.remove('hidden');
   terminalLogs.scrollTop = terminalLogs.scrollHeight;
+  if (typeof window.saviaOrbSet === 'function') window.saviaOrbSet('think');
 
-  if (aiOnline) {
-    try {
-      // Route to specialist agent
-      const agentId = await routeQuery(query);
-      const agent = AGENTS[agentId];
-      const agentLabel = agent ? agent.name : 'AUTO';
+  const controller = new AbortController();
+  responseAbort = controller;
+  let streamTextRef = null;
+  let raw = '';
+  let spoken = '';
 
-      // Update agent indicator in chat
-      const modelInfo = document.getElementById('chat-model-info');
-      if (modelInfo) {
-        modelInfo.textContent = `${agentLabel} · ${getActiveModel().replace(':free', '')}`;
-        modelInfo.style.color = agent ? agent.color : 'var(--accent-cyan)';
-      }
+  try {
+    const agentId = await routeQuery(query);
+    const agent = AGENTS[agentId];
+    const agentLabel = agent ? agent.name : 'AUTO';
 
-      // Update agent selector UI
-      const sel = document.getElementById('agent-select');
-      if (sel) sel.value = 'auto';
+    const modelInfo = document.getElementById('chat-model-info');
+    if (modelInfo) modelInfo.textContent = shortModelName(getActiveModel());
 
-      addTickerEvent(`agent`, `Routed to ${agentLabel} agent`);
+    let context = null;
+    try { if (window.electronAPI && window.electronAPI.pcContext) context = await window.electronAPI.pcContext(); } catch (err) { /* ignore */ }
 
-      const systemContent = getAgentPrompt();
-      const history = buildConversationHistory();
+    const voiceHint = (isVoice || autoSpeak)
+      ? '\n\nLa risposta verrà letta ad alta voce: parla in modo naturale e diretto, in poche frasi, senza markdown, elenchi puntati, tabelle o blocchi di codice (a meno che vengano chiesti esplicitamente).'
+      : '';
+    let messages = [
+      { role: 'system', content: getAgentPrompt() + pcSystemPrompt(context) + voiceHint },
+      ...buildConversationHistory(),
+      { role: 'user', content: query }
+    ];
 
-      const messages = [
-        { role: 'system', content: systemContent },
-        ...history,
-        { role: 'user', content: query + '\n\nReply to the user in the language they used in their query.' }
-      ];
-
-      typingIndicator.classList.add('hidden');
-
-      if (typeof window.saviaOrbSet === 'function') window.saviaOrbSet('think');
-
-      const streamTextRef = appendLogMessage('savia', '', 'ai');
+    const newBubble = () => {
+      streamTextRef = appendLogMessage('savia', '', 'ai');
       const agentBadge = document.createElement('span');
       agentBadge.className = 'agent-badge';
       agentBadge.textContent = agentLabel;
       agentBadge.style.color = agent ? agent.color : 'var(--accent-cyan)';
       streamTextRef.parentNode.insertBefore(agentBadge, streamTextRef);
+    };
+    newBubble();
 
+    const allShown = [];
+    for (let round = 0; round < 3; round++) {
+      raw = '';
+      let scanned = 0;
       let spokenCursor = 0;
+      let firstToken = true;
+      let chain = Promise.resolve();
+      const runs = [];
+
+      // ogni riga d'azione parte appena è completa, mentre il resto arriva
+      const scanLines = (final) => {
+        let end = raw.lastIndexOf('\n');
+        if (final) end = raw.length;
+        if (end <= scanned) return;
+        const block = raw.slice(scanned, end);
+        scanned = end;
+        for (const line of block.split('\n')) {
+          const m = line.match(TOOL_LINE);
+          if (!m) continue;
+          const kind = m[1], arg = m[2];
+          showWorking(kind.toUpperCase() === 'PC' ? arg : 'Eseguo…');
+          const job = chain.then(() => runToolLine(kind, arg)).catch((err) => ({ label: arg, ok: false, feedback: `${kind} ${arg} → errore: ${err.message}` }));
+          chain = job;
+          runs.push(job.then((res) => {
+            appendLogMessage('tool', `<span class="tool-kind">${escapeHtml(kind.toUpperCase())}</span> ${escapeHtml(arg)}${res.ok ? '' : ' — <em>' + escapeHtml(res.cancelled ? 'annullato' : 'non riuscito') + '</em>'}${resultsHtml(res.results)}`, 'tool');
+            document.dispatchEvent(new CustomEvent('savia-action', { detail: { label: arg, action: kind.toLowerCase(), ok: !!res.ok } }));
+            if (res.results && res.results.length) document.dispatchEvent(new CustomEvent('savia-message', { detail: { role: 'savia', text: res.say || '', results: res.results, action: true } }));
+            return res;
+          }));
+        }
+      };
 
       await streamAiChatCompletion({
         messages,
+        signal: controller.signal,
         onToken: (token) => {
-          streamTextRef.textContent += token;
+          if (firstToken) { firstToken = false; typingIndicator.classList.add('hidden'); }
+          raw += token;
+          if (token.includes('\n')) scanLines(false);
+          const shown = cleanAiText(raw);
+          streamTextRef.textContent = shown;
           terminalLogs.scrollTop = terminalLogs.scrollHeight;
+          document.dispatchEvent(new CustomEvent('savia-stream', { detail: { text: (allShown.join(' ') + ' ' + shown).trim() } }));
           // La voce parte mentre la risposta è ancora in generazione.
-          spokenCursor = speakStreamedSentences(streamTextRef.textContent, spokenCursor);
+          spokenCursor = speakStreamedSentences(shown, spokenCursor);
         }
       });
+      scanLines(true);
+      typingIndicator.classList.add('hidden');
 
-      let fullResponse = streamTextRef.textContent.trim();
+      for (const match of raw.matchAll(/\[ACTION:(\w+)\]/gi)) executeConfigAction(match[1]);
 
-      // Execute agent tools found in response
-      const toolResult = await executeAgentTool(fullResponse);
-      if (toolResult) {
-        appendLogMessage('tool', `[TOOL RESULT] ${toolResult.substring(0, 500)}`, 'tool');
-        addTickerEvent('agent', `Tool executed: ${toolResult.substring(0, 60)}...`);
-      }
-
-      // Execute [ACTION:...] tags from AI response
-      const actionMatches = fullResponse.matchAll(/\[ACTION:(\w+)\]/gi);
-      for (const match of actionMatches) {
-        executeConfigAction(match[1]);
-      }
-
-      // Clean [TOOL], [ACTION] directives and Llama3 tokens from displayed response
-      let cleanedText = fullResponse.replace(/\[TOOL\].*/gi, '').replace(/\[ACTION:\w+\]/gi, '').replace(/<\|.*?\|>/g, '').trim();
-      cleanedText = cleanedText.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-      streamTextRef.innerHTML = cleanedText;
-      fullResponse = streamTextRef.textContent;
-
-      if (autoSpeak && fullResponse) {
-        // Pronuncia solo la coda residua non ancora letta durante lo stream
-        const remaining = streamTextRef.textContent.slice(spokenCursor);
+      const shown = cleanAiText(raw).trim();
+      if (shown) streamTextRef.innerHTML = formatAiHtml(shown);
+      else if (runs.length) streamTextRef.parentNode.remove();
+      if (autoSpeak && shown) {
+        const remaining = shown.slice(Math.min(spokenCursor, shown.length));
         if (remaining.trim()) queueSpeak(remaining);
       }
+      if (shown) { allShown.push(shown); spoken += shown + ' '; }
 
-      if (typeof logConversation === 'function' && query && fullResponse) {
-        logConversation(query, fullResponse);
+      const results = await Promise.all(runs);
+      const feedback = results.map(r => r && r.feedback).filter(Boolean);
+      if (!feedback.length || round === 2 || controller.signal.aborted) {
+        if (!shown && !allShown.length && results.length) {
+          // solo azioni, nessun testo: basta un "Fatto."
+          const ok = results.every(r => r.ok);
+          const msg = ok ? 'Fatto.' : (results.some(r => r.cancelled) ? 'Annullato.' : 'Non tutto è andato a buon fine.');
+          appendLogMessage('savia', msg, ok ? 'ai' : 'error');
+          allShown.push(msg);
+          if (isVoice) queueSpeak(msg);
+          if (typeof window.saviaSfx === 'function') window.saviaSfx(ok ? 'done' : 'beep');
+        }
+        break;
       }
-
-      playAudio(audioClick);
-      addTickerEvent("agent", `${agentLabel} response complete.`);
-      document.dispatchEvent(new CustomEvent('savia-response-complete', {
-        detail: { query, response: fullResponse }
-      }));
-
-    } catch (streamError) {
-      typingIndicator.classList.add('hidden');
-      streamActive = false;
-      if (typeof window.saviaOrbSet === 'function') window.saviaOrbSet('idle');
-      playAudio(audioBeep);
-      appendLogMessage('sys_err', `Risposta interrotta: errore di connessione. Dettagli: ${streamError.message}`, 'error');
-    }
-  } else {
-    setTimeout(() => {
-      typingIndicator.classList.add('hidden');
-      playAudio(audioBeep);
-
-      appendLogMessage('sys_err',
-        `Non connesso.<br><br>` +
-        `Verifica la <span style="font-weight:bold;">chiave xKiro</span> e il modello selezionato, poi riprova.<br>` +
-        `<span class="ai-command-hint">Controlla le impostazioni xKiro</span>`,
-        'error'
+      // i risultati tornano al modello, che continua la risposta
+      messages = messages.concat(
+        { role: 'assistant', content: raw },
+        { role: 'user', content: 'Risultati delle azioni:\n' + feedback.join('\n\n') + '\n\nContinua: rispondi all\'utente usando questi risultati, oppure esegui le azioni successive.' }
       );
+      showWorking('Elaboro i risultati…');
+      newBubble();
+    }
 
-      addTickerEvent("[AI] Telemetry fallback activated due to offline gateway.");
-    }, 1500);
+    const fullResponse = allShown.join('\n').trim();
+    if (typeof logConversation === 'function' && fullResponse) logConversation(query, fullResponse);
+    document.dispatchEvent(new CustomEvent('savia-message', { detail: { role: 'savia', text: fullResponse } }));
+    complete(fullResponse);
+  } catch (streamError) {
+    typingIndicator.classList.add('hidden');
+    streamActive = false;
+    const partial = cleanAiText(raw).trim();
+    if (streamError && streamError.name === 'AbortError') {
+      // interrotta dall'utente: tieni quello che era già arrivato
+      if (streamTextRef && !partial) streamTextRef.parentNode.remove();
+      complete(partial || null, 'aborted');
+    } else if (!retried && !aiState.usingLocal && aiState.localFallback && (streamError.status === 401 || streamError.status === 403 || streamError.status >= 500)) {
+      // chiave rifiutata o fornitore in panne: si passa al modello locale e si riprova la stessa domanda
+      if (streamError.status === 401 || streamError.status === 403) aiState.rejectedKey = aiState.apiKey;
+      if (streamTextRef && !partial) streamTextRef.parentNode.remove();
+      showWorking('Passo al modello locale…');
+      lastBridgeState = null;
+      aiState.lastLocalTry = 0;
+      await checkAiBridge();
+      if (aiState.usingLocal) { if (responseAbort === controller) responseAbort = null; await answerWithAi(query, { isVoice, complete, retried: true }); return; }
+      playAudio(audioBeep);
+      appendLogMessage('sys_err', `Risposta interrotta: ${escapeHtml(streamError.message)}`, 'error');
+      document.dispatchEvent(new CustomEvent('savia-message', { detail: { role: 'error', text: streamError.message } }));
+      complete(null, 'error');
+    } else {
+      playAudio(audioBeep);
+      const detail = (streamError && streamError.message) || 'errore di connessione';
+      appendLogMessage('sys_err', `Risposta interrotta: ${escapeHtml(detail)}`, 'error');
+      document.dispatchEvent(new CustomEvent('savia-message', { detail: { role: 'error', text: detail } }));
+      if (isVoice) queueSpeak('Ho perso il collegamento con il nucleo neurale, sir.');
+      complete(null, 'error');
+      // il provider può essere appena caduto: riverifica (ed eventualmente passa al locale)
+      lastBridgeState = null;
+      checkAiBridge();
+    }
+  } finally {
+    if (responseAbort === controller) responseAbort = null;
   }
-});
-
-// ============================================================
-// VOICE OUTPUT (ElevenLabs + Web Speech API fallback)
-// ============================================================
-var ELEVENLABS_API_KEY = localStorage.getItem('elevenlabs-key') || '';
-var elevenLabsVoiceId = localStorage.getItem('elevenlabs-voice-id') || '';
-var elevenLabsVoices = [];
-var useElevenLabs = localStorage.getItem('use-elevenlabs') === 'true'; // false per default se non configurato
-
-let autoSpeak = localStorage.getItem('auto-speak') !== 'false';
-let synth = window.speechSynthesis;
-let autoSpeakBtn = document.getElementById('btn-auto-speak');
-let elevenLabsBtn = document.getElementById('btn-elevenlabs');
-let wsVoice = null; // voce selezionata per sintesi locale JARVIS
-
-function selectItalianVoice() {
-  if (!synth) return;
-  var v = synth.getVoices();
-  if (!v || !v.length) return;
-  // Priorità: voce naturale italiana profonda e chiara (es. Cosimo / Elsa / Natural / Google)
-  wsVoice = v.find(function(item) { return item.lang === 'it-IT' && (/cosimo|natural|google|male/i.test(item.name)); })
-    || v.find(function(item) { return item.lang && item.lang.startsWith('it'); })
-    || v.find(function(item) { return item.lang && item.lang.startsWith('en'); })
-    || v[0] || null;
 }
 
-if (synth) {
-  selectItalianVoice();
-  if (synth.onvoiceschanged !== undefined) {
-    synth.onvoiceschanged = selectItalianVoice;
-  }
-}
-
-let ttsAudioEl = null;
-
 // ============================================================
-// STAND BY — pausa/ripresa dell'azione in corso (TTS + stream)
-// Riprende esattamente da dove era rimasto.
+// STAND BY — pausa/ripresa dell'azione in corso (sintesi + stream)
 // ============================================================
 let standbyActive = false;
 let standbyResumeResolve = null;
@@ -702,75 +924,61 @@ function waitIfStandby() {
 }
 
 function isActionRunning() {
-  return !!((synth && (synth.speaking || synth.pending)) || ttsAudioEl || streamActive || ttsQueueBusy || ttsQueue.length > 0 || (typeof voiceAudioInProgress !== 'undefined' && voiceAudioInProgress));
+  return !!(streamActive || (window.SaviaTTS && window.SaviaTTS.isSpeaking()));
 }
 
 window.saviaIsSpeaking = isActionRunning;
 
 function updateStandbyUI() {
-  const statusText = document.getElementById('agent-status-text');
-  if (statusText) {
-    statusText.textContent = standbyActive ? 'In pausa' : 'In attesa';
-    statusText.style.color = standbyActive ? 'var(--accent-gold)' : '';
+  const btn = document.getElementById('btn-standby');
+  if (btn) {
+    btn.classList.toggle('active', standbyActive);
+    btn.setAttribute('aria-pressed', String(standbyActive));
+    const label = btn.querySelector('.label');
+    if (label) label.textContent = standbyActive ? 'Riprendi' : 'Pausa';
   }
-  const dot = document.getElementById('agent-dot');
-  if (dot) dot.style.background = standbyActive ? 'var(--accent-gold)' : '';
-  updateStandbyBtn();
-}
-
-let standbyBtn = null;
-
-function updateStandbyBtn() {
-  if (!standbyBtn) standbyBtn = document.getElementById('btn-standby');
-  if (!standbyBtn) return;
-  standbyBtn.classList.toggle('active', standbyActive);
-  standbyBtn.innerHTML = standbyActive
-    ? '<span class="indicator"></span> Riprendi'
-    : '<span class="indicator"></span> Pausa';
-  const ind = standbyBtn.querySelector('.indicator');
-  if (ind) {
-    ind.style.background = standbyActive ? 'var(--accent-gold)' : '#555';
-    ind.style.boxShadow = standbyActive ? '0 0 6px var(--accent-gold)' : 'none';
-  }
+  document.dispatchEvent(new CustomEvent('savia-standby', { detail: { active: standbyActive } }));
 }
 
 function standbyPause() {
   if (standbyActive) return { ok: false, reason: 'already' };
   if (!isActionRunning()) return { ok: false, reason: 'none' };
   standbyActive = true;
+  if (window.SaviaTTS) window.SaviaTTS.pause();
   updateStandbyUI();
-  if (typeof window.saviaOrbSet === 'function') window.saviaOrbSet('idle');
-  if (ttsAudioEl) { try { ttsAudioEl.pause(); } catch (e) {} }
-  if (synth && synth.speaking) { try { synth.pause(); } catch (e) {} }
   addTickerEvent('sys', 'In pausa. Di\' "riprendi" per continuare da dove era.');
-  if (typeof sendNotification === 'function') sendNotification('Savia in pausa. Di\' "riprendi".', 'info', 2500);
   return { ok: true };
 }
 
-function standbyResume() {
-  if (!standbyActive) return { ok: false, reason: 'not-active' };
+function releaseStandby() {
   standbyActive = false;
-  if (typeof window.saviaOrbSet === 'function') window.saviaOrbSet('think');
-  if (ttsAudioEl) { try { ttsAudioEl.play().catch(function () {}); } catch (e) {} }
-  if (synth && synth.paused) { try { synth.resume(); } catch (e) {} }
+  if (window.SaviaTTS) window.SaviaTTS.resume();
   if (standbyResumeResolve) {
     const r = standbyResumeResolve;
     standbyResumeResolve = null;
     r();
   }
   updateStandbyUI();
+}
+
+function standbyResume() {
+  if (!standbyActive) return { ok: false, reason: 'not-active' };
+  releaseStandby();
   addTickerEvent('sys', 'Ripresa da dove era rimasta.');
-  if (typeof sendNotification === 'function') sendNotification('S.A.V.I.A ripreso.', 'success', 2000);
   return { ok: true };
+}
+
+function resetStandby() {
+  if (standbyActive) releaseStandby();
 }
 
 function parseStandbyCommand(query) {
   const lower = query.toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
-  const stopKws = ['stop', 'silenzio', 'basta', 'fermati', 'zitto', 'taci', 'interrompi', 'stai zitto', 'chiudi la bocca'];
-  for (const k of stopKws) if (lower === k || lower.startsWith(k + ' ')) return 'stop';
+  const stopKws = ['stop', 'silenzio', 'basta', 'basta così', 'fermati', 'zitto', 'zitta', 'taci', 'interrompi', 'stai zitto', 'stai zitta', 'smettila'];
+  for (const k of stopKws) if (lower === k || lower === k + ' savia' || lower === 'savia ' + k) return 'stop';
   const pauseKws = ['mettiti in pausa', 'mettimi in pausa', 'metti in pausa', 'in pausa', 'mettere in pausa', 'pausa', 'standby', 'stand by', 'attiva standby', 'stai in stand by'];
   const resumeKws = ['ricomincia', 'riprendi', 'riparti', 'riprendiamo', 'togli lo standby', 'togli standby', 'disattiva standby', 'riprendi a parlare', 'continua a parlare', 'riprendi la risposta', 'continua la risposta', 'continua da dove', 'riprendi da dove'];
-  for (const k of pauseKws) if (lower === k || lower.startsWith(k + ' ')) return 'pause';
+  for (const k of pauseKws) if (lower === k) return 'pause';
   for (const k of resumeKws) if (lower === k || lower.startsWith(k + ' ')) return 'resume';
   return null;
 }
@@ -779,378 +987,60 @@ function handleStandbyCommand(query) {
   const cmd = parseStandbyCommand(query);
   if (!cmd) return false;
   if (cmd === 'stop') {
+    resetStandby();
+    window.saviaAbortResponse();
     stopSpeaking();
     addTickerEvent('sys', 'Sintesi interrotta.');
-    if (typeof sendNotification === 'function') sendNotification('Sintesi interrotta.', 'info', 1500);
     return true;
   }
   if (cmd === 'pause') {
     const r = standbyPause();
-    if (!r.ok) {
-      addTickerEvent(r.reason === 'already' ? 'sys' : 'warn',
-        r.reason === 'already'
-          ? 'Già in pausa. Di\' "riprendi".'
-          : 'Nessuna azione in corso da mettere in pausa.');
-    }
+    if (!r.ok && r.reason === 'none') return false;   // niente da fermare in SAVIA: è per la musica
+    if (!r.ok) addTickerEvent('sys', 'Già in pausa. Di\' "riprendi".');
   } else {
     const r = standbyResume();
-    if (!r.ok && r.reason === 'not-active') {
-      addTickerEvent('sys', 'Nessuna azione in pausa da riprendere.');
-    }
+    if (!r.ok) return false;
   }
   return true;
 }
 
 window.saviaStandbyPause = standbyPause;
 window.saviaStandbyResume = standbyResume;
+window.saviaStandbyToggle = function () { return standbyActive ? standbyResume() : standbyPause(); };
 
-function initStandbyButton() {
-  standbyBtn = document.getElementById('btn-standby');
-  updateStandbyBtn();
-  if (standbyBtn) {
-    standbyBtn.addEventListener('click', function () {
-      if (typeof playAudio === 'function') playAudio(audioClick);
-      const r = standbyActive ? standbyResume() : standbyPause();
-      if (!r.ok) {
-        addTickerEvent(r.reason === 'already' ? 'sys' : 'warn',
-          r.reason === 'already'
-            ? 'Già in pausa. Premi di nuovo per riprendere.'
-            : 'Nessuna azione in corso da mettere in pausa.');
-      }
-    });
-  }
-}
-initStandbyButton();
-
-function resetStandby() {
-  if (standbyActive) {
-    standbyActive = false;
-    if (synth && synth.paused) { try { synth.resume(); } catch (e) {} }
-    if (standbyResumeResolve) {
-      const r = standbyResumeResolve;
-      standbyResumeResolve = null;
-      r();
-    }
-    updateStandbyUI();
-  }
-  if (ttsAudioEl) { try { ttsAudioEl.pause(); } catch (e) {} }
-}
-
-function stopSpeaking() {
-  ttsQueue = [];
-  ttsQueueBusy = false;
-  if (ttsAudioEl) { try { ttsAudioEl.pause(); } catch (e) {} }
-  ttsAudioEl = null;
-  if (synth) { try { synth.cancel(); } catch (e) {} }
-  if (typeof voiceAudioInProgress !== 'undefined') voiceAudioInProgress = false;
-  document.dispatchEvent(new CustomEvent('savia-speech-ended'));
-}
-
-window.saviaStopSpeaking = stopSpeaking;
-
-function updateElevenLabsUI() {
-  if (!elevenLabsBtn) elevenLabsBtn = document.getElementById('btn-elevenlabs');
-  if (elevenLabsBtn) {
-    elevenLabsBtn.classList.toggle('active', useElevenLabs);
-    var ind = elevenLabsBtn.querySelector('.indicator');
-    if (ind) {
-      ind.style.background = useElevenLabs ? '#00ff88' : '#555';
-      ind.style.boxShadow = useElevenLabs ? '0 0 6px #00ff88' : 'none';
-    }
-  }
-}
-
-if (elevenLabsBtn) {
-  updateElevenLabsUI();
-  elevenLabsBtn.addEventListener('click', function() {
-    useElevenLabs = !useElevenLabs;
-    localStorage.setItem('use-elevenlabs', String(useElevenLabs));
-    updateElevenLabsUI();
-    if (useElevenLabs && elevenLabsVoices.length === 0) fetchElevenLabsVoices();
-    playAudio(audioClick);
-    addTickerEvent('tts', 'ElevenLabs ' + (useElevenLabs ? 'ACTIVE' : 'INACTIVE'));
+(function initStandbyButton() {
+  const btn = document.getElementById('btn-standby');
+  if (!btn) return;
+  btn.addEventListener('click', function () {
+    if (typeof playAudio === 'function') playAudio(audioClick);
+    const r = window.saviaStandbyToggle();
+    if (!r.ok) addTickerEvent('sys', 'Nessuna azione in corso da mettere in pausa.');
   });
-}
-
-async function fetchElevenLabsVoices() {
-  try {
-    var res = await fetch('https://api.elevenlabs.io/v1/voices', {
-      headers: { 'xi-api-key': ELEVENLABS_API_KEY }
-    });
-    if (!res.ok) {
-      var errText = '';
-      try { var e = await res.json(); errText = JSON.stringify(e.detail || e); } catch(_) { try { errText = await res.text(); } catch(_) {} }
-      addTickerEvent('warn', 'ElevenLabs voices: HTTP ' + res.status + ' — ' + errText);
-      return;
-    }
-    var data = await res.json();
-    elevenLabsVoices = data.voices || [];
-
-    var itVoice = null;
-    for (var v of elevenLabsVoices) {
-      if (!itVoice && v.labels && v.labels.language && v.labels.language.startsWith('it')) itVoice = v;
-      if (!itVoice && v.name && /it|italian|italia/i.test(v.name)) itVoice = v;
-    }
-
-    var savedId = localStorage.getItem('elevenlabs-voice-id');
-    if (savedId && elevenLabsVoices.some(function(v) { return v.voice_id === savedId; })) {
-      elevenLabsVoiceId = savedId;
-    } else if (itVoice) {
-      elevenLabsVoiceId = itVoice.voice_id;
-    } else if (elevenLabsVoices.length > 0) {
-      elevenLabsVoiceId = elevenLabsVoices[0].voice_id;
-    }
-    localStorage.setItem('elevenlabs-voice-id', elevenLabsVoiceId);
-    addTickerEvent('tts', 'ElevenLabs: ' + elevenLabsVoices.length + ' voices available');
-  } catch (e) {
-    addTickerEvent('warn', 'ElevenLabs voices error: ' + e.message);
-  }
-}    if (useElevenLabs && ELEVENLABS_API_KEY) {
-      fetchElevenLabsVoices();
-    }
-
-function updateAutoSpeakUI() {
-  if (!autoSpeakBtn) autoSpeakBtn = document.getElementById('btn-auto-speak');
-  if (autoSpeakBtn) {
-    autoSpeakBtn.classList.toggle('active', autoSpeak);
-    var ind = autoSpeakBtn.querySelector('.indicator');
-    if (ind) {
-      ind.style.background = autoSpeak ? '#00ff88' : '#555';
-      ind.style.boxShadow = autoSpeak ? '0 0 6px #00ff88' : 'none';
-    }
-  }
-}
-
-function saviaToggleAutoSpeak() {
-  autoSpeak = !autoSpeak;
-  try { localStorage.setItem('auto-speak', String(autoSpeak)); } catch (e) {}
-  updateAutoSpeakUI();
-  if (typeof playAudio === 'function' && typeof audioClick !== 'undefined') playAudio(audioClick);
-  if (typeof addTickerEvent === 'function') addTickerEvent('sys', 'Risposta vocale: ' + (autoSpeak ? 'attiva' : 'disattiva'));
-  return autoSpeak;
-}
-window.saviaToggleAutoSpeak = saviaToggleAutoSpeak;
-
-if (autoSpeakBtn) {
-  updateAutoSpeakUI();
-  autoSpeakBtn.addEventListener('click', function() { saviaToggleAutoSpeak(); });
-}
-
-async function elevenLabsSpeak(text) {
-  var cleanText = text.replace(/<[^>]*>/g, '').trim();
-  if (!cleanText) return false;
-
-  if (!elevenLabsVoiceId) {
-    if (elevenLabsVoices.length === 0) await fetchElevenLabsVoices();
-    if (!elevenLabsVoiceId && elevenLabsVoices.length > 0) {
-      elevenLabsVoiceId = elevenLabsVoices[0].voice_id;
-      localStorage.setItem('elevenlabs-voice-id', elevenLabsVoiceId);
-    }
-    if (!elevenLabsVoiceId) return false;
-  }
-
-  try {
-    var res = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + elevenLabsVoiceId, {
-      method: 'POST',
-      headers: {
-        'Accept': 'audio/mpeg',
-        'Content-Type': 'application/json',
-        'xi-api-key': ELEVENLABS_API_KEY
-      },
-      body: JSON.stringify({
-        text: cleanText,
-        model_id: 'eleven_multilingual_v2',
-        voice_settings: {
-          stability: 0.5,
-          similarity_boost: 0.75,
-          style: 0.3
-        }
-      })
-    });
-
-    if (!res.ok) {
-      var errText = '';
-      try { var e = await res.json(); errText = JSON.stringify(e.detail || e); } catch(_) { try { errText = await res.text(); } catch(_) {} }
-      addTickerEvent('warn', 'ElevenLabs TTS: HTTP ' + res.status + ' — ' + errText + ' (fallback Web Speech)');
-      return false;
-    }
-
-    var blob = await res.blob();
-    var url = URL.createObjectURL(blob);
-    var audio = new Audio(url);
-    ttsAudioEl = audio;
-
-    return new Promise(function(resolve) {
-      audio.onended = function() {
-        if (ttsAudioEl === audio) ttsAudioEl = null;
-        URL.revokeObjectURL(url);
-        resolve(true);
-      };
-      audio.onerror = function() {
-        if (ttsAudioEl === audio) ttsAudioEl = null;
-        URL.revokeObjectURL(url);
-        resolve(false);
-      };
-      audio.play().catch(function() {
-        if (ttsAudioEl === audio) ttsAudioEl = null;
-        URL.revokeObjectURL(url);
-        resolve(false);
-      });
-    });
-  } catch (e) {
-    addTickerEvent('warn', 'ElevenLabs error: ' + e.message);
-    return false;
-  }
-}
+})();
 
 // ── Saluto contestuale basato sull'ora (stile JARVIS) ─────────────────
-// Chiamato al termine della boot sequence o come fallback se il ponte è
-// offline o il benvenuto AI non riesce a partire. Garantisce un messaggio
-// e una voce immediati all'avvio, senza mai restare muti o bloccati.
+// Scatta a fine sequenza d'avvio se il benvenuto dell'AI non è ancora
+// arrivato: una voce subito, senza mai restare muti o in attesa.
 let bootGreetingDone = false;
 
 window.__saviaBootGreeting = function () {
-  // Se il benvenuto AI è già partito (primo token arrivato), lascia parlare lui.
   if (bootGreetingDone || window.__saviaWelcomeFirstSentence) return;
   bootGreetingDone = true;
   window.__saviaLocalGreetingSpoken = true;
+  // il benvenuto AI eventualmente in volo non serve più
+  if (welcomeAbort) { try { welcomeAbort.abort(); } catch (e) { /* ignore */ } }
 
   const hour = new Date().getHours();
   let saluto;
-  if (hour < 6) saluto = 'Buonanotte, sir. Tutti i sistemi sono in standby, ma sono a disposizione.';
+  if (hour < 5) saluto = 'Buonanotte, sir. Sistemi online: sono a disposizione.';
   else if (hour < 12) saluto = 'Buongiorno, sir. Sistemi online e pronti ad assistervi.';
-  else if (hour < 18) saluto = 'Buon pomeriggio, sir. Tutti i sistemi operativi.';
-  else saluto = 'Buonasera, sir. Arc reactor operativo, in attesa dei vostri ordini.';
+  else if (hour < 18) saluto = 'Buon pomeriggio, sir. Tutti i sistemi sono operativi.';
+  else saluto = 'Buonasera, sir. Tutti i sistemi sono operativi, in attesa dei vostri ordini.';
 
-  addTickerEvent('sys', 'Saluto contestuale generato.');
-
-  if (autoSpeak && typeof speakText === 'function') {
-    speakText(saluto);
-  }
   appendLogMessage('savia', saluto, 'ai');
+  document.dispatchEvent(new CustomEvent('savia-message', { detail: { role: 'savia', text: saluto } }));
+  if (autoSpeak) speakText(saluto);
 };
-
-// Fetch voices on startup since key is hardcoded
-if (useElevenLabs && ELEVENLABS_API_KEY) {
-  setTimeout(() => fetchElevenLabsVoices(), 1000);
-}
-
-async function speakText(text) {
-  if (!text) return false;
-  var cleanText = text.replace(/<[^>]*>/g, '').trim();
-  if (!cleanText) return false;
-
-  if (typeof voiceAudioInProgress !== 'undefined') voiceAudioInProgress = true;
-  addTickerEvent('agent', 'Voice synthesis in progress...');
-
-  // Try ElevenLabs only if explicitly enabled and key configured
-  if (useElevenLabs && ELEVENLABS_API_KEY && !ELEVENLABS_API_KEY.startsWith('sk_2141')) {
-    var ok = await elevenLabsSpeak(cleanText);
-    if (ok) {
-      if (ttsQueue.length === 0 && !ttsQueueBusy) {
-        if (typeof voiceAudioInProgress !== 'undefined') voiceAudioInProgress = false;
-        document.dispatchEvent(new CustomEvent('savia-speech-ended'));
-      }
-      return true;
-    }
-  }
-
-  // Fallback / Default: Web Speech API (zero latency)
-  if (!synth) {
-    if (typeof voiceAudioInProgress !== 'undefined') voiceAudioInProgress = false;
-    return false;
-  }
-
-  return new Promise(function(resolve) {
-    try {
-      var utter = new SpeechSynthesisUtterance(cleanText);
-      utter.lang = 'it-IT';
-      utter.rate = 1.05;
-      utter.pitch = 0.95;
-      utter.volume = 1.0;
-
-      if (!wsVoice) selectItalianVoice();
-      if (wsVoice) utter.voice = wsVoice;
-
-      utter.onend = function() {
-        if (ttsQueue.length === 0 && !ttsQueueBusy) {
-          if (typeof voiceAudioInProgress !== 'undefined') voiceAudioInProgress = false;
-          document.dispatchEvent(new CustomEvent('savia-speech-ended'));
-        }
-        resolve(true);
-      };
-      utter.onerror = function() {
-        if (ttsQueue.length === 0 && !ttsQueueBusy) {
-          if (typeof voiceAudioInProgress !== 'undefined') voiceAudioInProgress = false;
-          document.dispatchEvent(new CustomEvent('savia-speech-ended'));
-        }
-        resolve(false);
-      };
-
-      synth.speak(utter);
-    } catch (e) {
-      if (typeof voiceAudioInProgress !== 'undefined') voiceAudioInProgress = false;
-      addTickerEvent('warn', 'Voice synthesis failed: ' + e.message);
-      resolve(false);
-    }
-  });
-}
-
-// ============================================================
-// CODA TTS INCREMENTALE — la voce parte durante la generazione
-// Il testo in streaming viene letto frase per frase, senza aspettare
-// che il messaggio completo sia finito.
-// ============================================================
-let ttsQueue = [];
-let ttsQueueBusy = false;
-
-async function processTtsQueue() {
-  if (ttsQueueBusy) return;
-  ttsQueueBusy = true;
-  try {
-    while (ttsQueue.length) {
-      const chunk = ttsQueue.shift();
-      await speakText(chunk);
-    }
-  } finally {
-    ttsQueueBusy = false;
-    if (!synth || (!synth.speaking && !synth.pending)) {
-      if (typeof voiceAudioInProgress !== 'undefined') voiceAudioInProgress = false;
-      document.dispatchEvent(new CustomEvent('savia-speech-ended'));
-    }
-  }
-}
-
-function queueSpeak(text) {
-  if (!autoSpeak) return;
-  const clean = String(text || '').replace(/\[TOOL\].*/gi, '')
-    .replace(/\[ACTION:\w+\]/gi, '')
-    .replace(/<\|.*?\|>/g, '').trim();
-  if (!clean) return;
-  ttsQueue.push(clean);
-  processTtsQueue();
-}
-
-// Estrae le frasi complete (fino a . ! ? + spazio/fine) dal testo finora
-// generato e le accoda alla sintesi. Restituisce il nuovo cursore letto.
-function speakStreamedSentences(fullText, cursor) {
-  if (!autoSpeak) return cursor;
-  const rest = String(fullText || '').slice(cursor);
-  let boundary = -1;
-  for (let i = 0; i < rest.length; i++) {
-    const ch = rest[i];
-    if (ch === '.' || ch === '!' || ch === '?') {
-      const next = rest[i + 1];
-      if (next === undefined || next === ' ' || next === '\n' || next === '\r' || next === '\t') {
-        boundary = i + 1;
-      }
-    }
-  }
-  if (boundary <= 0) return cursor;
-  const sentence = rest.slice(0, boundary).trim();
-  if (sentence) queueSpeak(sentence);
-  return cursor + boundary;
-}
 
 // ============================================================
 // MCP TOOL DOCS — espone i tool MCP all'agente (window.MCP_TOOL_DOCS)
@@ -1173,7 +1063,3 @@ refreshMcpToolDocs();
 if (window.electronAPI && window.electronAPI.onMcpEvent) {
   window.electronAPI.onMcpEvent(() => refreshMcpToolDocs());
 }
-
-
-
-

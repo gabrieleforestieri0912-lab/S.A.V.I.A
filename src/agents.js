@@ -19,9 +19,7 @@ COMPETENZE:
 - Spiegare concetti tecnici con chiarezza e precisione
 - Risolvere errori di compilazione, runtime e logica
 - Ottimizzare codice e suggerire best practice
-- Gestire comandi di sistema
-
-Puoi usare [CMD] per azioni sul sistema: [CMD] open:app, [CMD] close:processo, [CMD] search:file, [CMD] volume:su/giù/mute, [CMD] brightness:70`
+- Gestire comandi di sistema`
   },
   ricercatore: {
     id: 'ricercatore', name: 'RICERCATORE', icon: 'fa-globe', color: 'var(--accent-purple)',
@@ -180,19 +178,14 @@ async function routeQuery(query) {
     return userAgentOverride;
   }
 
+  // solo parole chiave: una seconda chiamata al modello costava secondi a ogni domanda
   const kw = classifyByKeywords(query);
-  if (kw.confidence >= 2) {
-    currentAgentId = kw.agentId;
-    return kw.agentId;
-  }
-
-  const llm = await classifyWithLLM(query);
-  currentAgentId = llm;
-  return llm;
+  currentAgentId = kw.confidence >= 2 ? kw.agentId : 'auto';
+  return currentAgentId;
 }
 
 function getAgentPrompt() {
-  const base = 'You are S.A.V.I.A. (Smart Artificial Virtual Intelligence Assistant), a cybernetic AI assistant modeled after JARVIS. Reply to the user in the language they use. Use a sophisticated, professional, sharp tone. Concise responses for a cyberpunk HUD.\n\n' +
+  let base = 'You are S.A.V.I.A. (Smart Artificial Virtual Intelligence Assistant), a cybernetic AI assistant modeled after JARVIS. Reply to the user in the language they use. Use a sophisticated, professional, sharp tone. Concise responses for a cyberpunk HUD.\n\n' +
     'You can execute actions in the interface by writing [ACTION:action_name] in the response. Never list the available actions to the user, just use them.\n' +
     'Azioni disponibili:\n' +
     '- navigate_index, navigate_terminal, navigate_knowledge, navigate_globe\n' +
@@ -206,9 +199,8 @@ function getAgentPrompt() {
   if (mcpDocs) base += '\nSTRUMENTI MCP DISPONIBILI (usa [TOOL] mcp:<serverId>|<toolName>|<jsonArgs>):\n' + mcpDocs + '\n';
 
   if (currentAgentId === 'auto' || !AGENTS[currentAgentId]) {
-    return base +
-      (typeof buildMemoryContext === 'function' ? 'CONTESTO:\n' + buildMemoryContext() + '\n\n' : '') +
-      (typeof buildSystemContext === 'function' ? buildSystemContext() : '');
+    // il controllo del PC lo descrive cognitive.js (pcSystemPrompt), uguale per ogni agente
+    return base + (typeof buildMemoryContext === 'function' ? buildMemoryContext() : '');
   }
 
   const agent = AGENTS[currentAgentId];

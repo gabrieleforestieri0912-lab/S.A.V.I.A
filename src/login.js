@@ -41,7 +41,7 @@ document.getElementById('btn-minimize')?.addEventListener('click', () => window.
 document.getElementById('btn-maximize')?.addEventListener('click', () => window.electronAPI?.windowMaximize());
 document.getElementById('btn-close')?.addEventListener('click', () => window.electronAPI?.windowClose());
 
-document.getElementById('btn-train') || document.getElementById('btnTrain')?.addEventListener('click', () => {
+(document.getElementById('btn-train') || document.getElementById('btnTrain'))?.addEventListener('click', () => {
   window.location.href = 'face-training.html';
 });
 

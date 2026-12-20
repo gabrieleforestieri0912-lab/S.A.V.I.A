@@ -9,7 +9,7 @@
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
-const { execFileSync, spawnSync } = require('child_process');
+const { execFileSync, spawnSync, spawn } = require('child_process');
 const { ipcMain } = require('electron');
 
 let sendToAll = () => {};
@@ -262,15 +262,102 @@ function init(ctx) {
     return { success: false, error: 'PTY not found' };
   });
 
-  // Legacy support: keep old handlers working
+  // ── Esecuzione comandi "one-shot" (editor integrato: git, run, file ops) ──
+  // L'editor usa terminalExecute/terminalStdin/terminalKill + evento
+  // 'terminal-output' { procId, type: stdout|stderr|exit|error, data }.
   ipcMain.handle('terminal-set-cwd', (event, newCwd) => {
-    return { success: true, cwd: newCwd };
+    try {
+      if (newCwd && fs.statSync(newCwd).isDirectory()) {
+        execCwd = newCwd;
+        return { success: true, cwd: execCwd };
+      }
+    } catch (e) { /* cade sotto */ }
+    return { success: false, error: 'Cartella non valida', cwd: execCwd };
   });
 
-  ipcMain.handle('terminal-get-cwd', () => ({ cwd: os.homedir() }));
+  ipcMain.handle('terminal-get-cwd', () => ({ cwd: execCwd }));
+
+  ipcMain.handle('terminal-execute', (event, command) => {
+    command = String(command || '').trim();
+    if (!command) return { success: false, error: 'Comando vuoto' };
+    const procId = 'proc-' + (++execSeq);
+    const out = (type, data) => sendToAll('terminal-output', { procId, type, data });
+    try {
+      const { file, args } = execRunner(command);
+      const child = spawn(file, args, { cwd: execCwd, env: buildEnv(), windowsHide: true, windowsVerbatimArguments: process.platform === 'win32' && /cmd(\.exe)?$/i.test(file) });
+      execProcs[procId] = child;
+      child.stdout.on('data', d => out('stdout', d.toString()));
+      child.stderr.on('data', d => out('stderr', d.toString()));
+      child.on('error', (e) => { delete execProcs[procId]; out('error', e.message); });
+      child.on('exit', (code) => { delete execProcs[procId]; out('exit', code == null ? -1 : code); });
+      return { success: true, procId };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('terminal-stdin', (event, { procId, data } = {}) => {
+    const child = execProcs[procId];
+    if (!child || !child.stdin || child.stdin.destroyed) return { success: false, error: 'Processo non trovato' };
+    try { child.stdin.write(String(data == null ? '' : data)); return { success: true }; }
+    catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('terminal-kill', (event, procId) => {
+    const child = execProcs[procId];
+    if (!child) return { success: false, error: 'Processo non trovato' };
+    killTree(child);
+    return { success: true };
+  });
+}
+
+// ── helper esecuzione one-shot ───────────────────────────────────────
+let execCwd = os.homedir();
+let execSeq = 0;
+const execProcs = {};
+
+function buildEnv() {
+  const env = { ...process.env };
+  const key = Object.keys(env).find(k => k.toLowerCase() === 'path') || 'PATH';
+  const extra = extraPathDirs().filter(d => { try { return fs.existsSync(d); } catch (e) { return false; } });
+  env[key] = [env[key] || '', ...extra].filter(Boolean).join(path.delimiter);
+  return env;
+}
+
+function findGitBash() {
+  if (process.platform !== 'win32') return null;
+  const pf = process.env.ProgramFiles || 'C:\\Program Files';
+  const candidates = [
+    path.join(pf, 'Git', 'bin', 'bash.exe'),
+    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Git', 'bin', 'bash.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Git', 'bin', 'bash.exe')
+  ];
+  return candidates.find(c => { try { return fs.existsSync(c); } catch (e) { return false; } }) || null;
+}
+
+// L'editor emette alcuni comandi POSIX (touch, mkdir -p, mv, rm -rf): su
+// Windows passano da Git Bash se presente, il resto da cmd.
+function execRunner(command) {
+  if (process.platform !== 'win32') return { file: '/bin/sh', args: ['-c', command] };
+  if (/^(touch|mkdir -p|mv|rm|cp|ls|cat|grep|chmod)\b/.test(command)) {
+    const bash = findGitBash();
+    if (bash) return { file: bash, args: ['-c', command] };
+  }
+  return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', '"' + command + '"'] };
+}
+
+function killTree(child) {
+  try {
+    if (process.platform === 'win32' && child.pid) {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    } else {
+      child.kill();
+    }
+  } catch (e) { /* ignore */ }
 }
 
 function stop() {
+  Object.keys(execProcs).forEach(id => { killTree(execProcs[id]); delete execProcs[id]; });
   Object.keys(ptys).forEach(id => {
     try { ptys[id].pty.kill(); } catch (e) { /* ignore */ }
     delete ptys[id];
