@@ -1,199 +1,171 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="it">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>S.A.V.I.A. - Cognitive HUD</title>
+  <title>S.A.V.I.A.</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="hud.css">
   <script src="lib/three.min.js"></script>
 </head>
-<body>
+<body class="jarvis">
 
-  <header id="hud-header">
-    <div class="header-left">
-      <span class="system-status-indicator blink"></span>
-      <span class="system-title">S.A.V.I.A</span>
-      <span class="system-version">v4.0.0</span>
+  <header id="hud-top">
+    <div class="top-brand">
+      <span class="top-mark" aria-hidden="true"></span>
+      <span class="top-name">S.A.V.I.A</span>
+      <span class="top-page breadcrumb">Savia · Nucleo</span>
     </div>
-
-    <div class="header-center">
-      <span class="breadcrumb">Savia · Chat</span>
-    </div>
-
-    <div class="header-right">
-      <button id="btn-test-notif" class="notif-test-btn" title="Test Notification">&#9839;</button>
-      <div class="window-controls">
-        <button class="win-btn" id="btn-minimize" title="Minimize">&#9472;</button>
-        <button class="win-btn" id="btn-maximize" title="Maximize">&#9633;</button>
-        <button class="win-btn" id="btn-close" title="Close">&#10005;</button>
-      </div>
+    <div class="top-actions">
+      <button class="top-chip" id="hud-ai-chip" type="button" title="Stato del nucleo AI — apri le impostazioni">
+        <span class="chip-dot" id="hud-ai-dot"></span>
+        <span id="system-bridge-status">Connessione…</span>
+        <span class="chip-sub" id="chat-model-info"></span>
+      </button>
+      <button class="top-btn" id="btn-settings" type="button" title="Impostazioni (Ctrl+,)" aria-label="Impostazioni"><i class="fas fa-sliders"></i></button>
+      <span class="top-sep" aria-hidden="true"></span>
+      <button class="top-btn" id="btn-minimize" type="button" title="Riduci a icona" aria-label="Riduci a icona"><i class="fas fa-minus"></i></button>
+      <button class="top-btn" id="btn-maximize" type="button" title="Ingrandisci" aria-label="Ingrandisci"><i class="far fa-square"></i></button>
+      <button class="top-btn top-close" id="btn-close" type="button" title="Chiudi" aria-label="Chiudi"><i class="fas fa-xmark"></i></button>
     </div>
   </header>
 
   <main id="app-workspace">
 
-    <aside id="left-sidebar">
-      <div class="nav-rail-header">
-        <div class="nav-rail-logo"><i class="fas fa-brain"></i></div>
-        <span class="nav-rail-title">Savia</span>
-      </div>
+    <nav id="hud-rail" aria-label="Moduli">
+      <button class="rail-btn active" id="nav-chat" data-nav-page="index.html" type="button"><i class="fas fa-atom"></i><span class="rail-tip">Nucleo</span></button>
+      <button class="rail-btn" data-nav-page="terminal.html" type="button"><i class="fas fa-terminal"></i><span class="rail-tip">Terminale</span></button>
+      <button class="rail-btn" id="nav-editor" data-nav-page="editor" type="button"><i class="fas fa-code"></i><span class="rail-tip">Editor</span></button>
+      <span class="rail-gap" aria-hidden="true"></span>
+      <button class="rail-btn" data-nav-page="globe.html" type="button"><i class="fas fa-earth-europe"></i><span class="rail-tip">Mondo</span></button>
+      <button class="rail-btn" data-nav-page="knowledge.html" type="button"><i class="fas fa-database"></i><span class="rail-tip">Conoscenza</span></button>
+      <button class="rail-btn" data-nav-page="news.html" type="button"><i class="fas fa-newspaper"></i><span class="rail-tip">Notizie</span></button>
+      <span class="rail-spacer" aria-hidden="true"></span>
+      <button class="rail-btn" id="svc-fileindexing" type="button"><i class="fas fa-folder-tree"></i><span class="rail-tip">Indicizza i file <em class="item-desc"></em></span></button>
+      <!-- segnaposto di servizio usati dagli script (stato AI / telemetria) -->
+      <span id="svc-cognitive" hidden><em class="item-desc"></em></span>
+      <span id="svc-telemetry" hidden><em class="item-desc"></em></span>
+      <span id="ai-status-dot" hidden></span>
+    </nav>
 
-      <div class="nav-rail-items">
-        <div class="nav-rail-section-label">Principale</div>
+    <section id="hud-core">
 
-        <div class="nav-rail-item active" onclick="window.location.href='index.html'">
-          <div class="nav-icon"><i class="fas fa-terminal"></i></div>
-          <div class="nav-label">
-            <span class="nav-label-main">Chat</span>
+      <!-- ═══ Palco: la sfera e gli strumenti attorno ═══ -->
+      <div id="view-terminal" class="view-panel stage">
+        <div id="savia-orb-wrap">
+          <canvas id="savia-orb" aria-label="Nucleo di SAVIA: clicca per parlare"></canvas>
+          <div id="reactor-fallback" style="display:none;">
+            <svg class="reactor-svg" viewBox="0 0 200 200" aria-hidden="true">
+              <circle class="ring ring-outer" cx="100" cy="100" r="85" />
+              <circle class="ring ring-segmented" cx="100" cy="100" r="70" stroke-dasharray="15 8" />
+              <circle class="ring ring-inner" cx="100" cy="100" r="55" stroke-dasharray="8 4" />
+              <circle class="ring-core" cx="100" cy="100" r="22" />
+            </svg>
           </div>
         </div>
 
-        <div class="nav-rail-item" onclick="window.location.href='terminal.html'">
-          <div class="nav-icon"><i class="fas fa-folder-open"></i></div>
-          <div class="nav-label">
-            <span class="nav-label-main">Terminale</span>
+        <div class="hud-block hud-tl">
+          <div id="clock-display">00:00:00</div>
+          <div id="hud-date"></div>
+          <div class="hud-voice-line">
+            <span class="vc-dot vc-idle" id="vc-status-dot"></span>
+            <span id="vc-status-text">Voce spenta</span>
+            <span class="hud-voice-engine" id="hud-voice-engine"></span>
           </div>
         </div>
 
-        <div class="nav-rail-item" id="nav-editor" onclick="showEditorView()">
-          <div class="nav-icon"><i class="fas fa-code"></i></div>
-          <div class="nav-label">
-            <span class="nav-label-main">Editor</span>
+        <div class="hud-block hud-tr" id="hud-meters">
+          <div class="meter">
+            <div class="meter-head"><span>Processore</span><span id="txt-cpu-load">0%</span></div>
+            <div class="meter-track"><div class="meter-fill" id="fill-cpu" style="width:0%"></div></div>
+          </div>
+          <div class="meter">
+            <div class="meter-head"><span>Memoria</span><span id="txt-mem-load">0 GB</span></div>
+            <div class="meter-track"><div class="meter-fill" id="fill-mem" style="width:0%"></div></div>
+          </div>
+          <div class="meter">
+            <div class="meter-head"><span>Nucleo AI</span><span id="txt-ping-load">-- ms</span></div>
+            <div class="meter-track"><div class="meter-fill" id="fill-ping" style="width:0%"></div></div>
+          </div>
+          <div class="meter">
+            <div class="meter-head"><span>Batteria</span><span id="txt-battery-load">N/D</span></div>
+            <div class="meter-track"><div class="meter-fill" id="fill-battery" style="width:0%"></div></div>
           </div>
         </div>
 
-        <div class="nav-rail-divider"></div>
-        <div class="nav-rail-section-label">Moduli</div>
+        <div class="hud-block hud-bl" id="system-logs-ticker" title="Apri il registro di sistema">
+          <div class="hud-label">Registro</div>
+          <div id="ticker-events"></div>
+        </div>
 
-        <div class="nav-rail-item" onclick="window.location.href='globe.html'">
-          <div class="nav-icon"><i class="fas fa-globe"></i></div>
-          <div class="nav-label">
-            <span class="nav-label-main">Mondo</span>
+        <div class="hud-block hud-br">
+          <div class="hud-label">Progetti in memoria <span id="mem-projects-count">0</span> <span class="mem-badge" id="mem-badge">…</span></div>
+          <div class="mem-list" id="mem-projects-list"></div>
+          <button class="hud-link" id="mem-scan-btn" type="button"><i class="fas fa-rotate"></i> Scansiona i progetti</button>
+        </div>
+
+        <!-- sottotitoli: cosa ha sentito, cosa risponde -->
+        <div class="hud-voice" aria-live="polite">
+          <div id="hud-state" data-state="idle">In attesa</div>
+          <div id="hud-heard"></div>
+          <div id="hud-reply"></div>
+          <canvas id="hud-wave" width="520" height="44" aria-hidden="true"></canvas>
+          <div id="hud-hint"></div>
+          <div id="hud-hits" hidden></div>
+        </div>
+
+        <!-- trascrizione completa, a scomparsa -->
+        <aside id="chat-terminal-panel" class="transcript hidden-chat" aria-label="Trascrizione">
+          <div class="transcript-head">
+            <span>Trascrizione</span>
+            <button class="top-btn" id="btn-chat-close" type="button" aria-label="Chiudi la trascrizione"><i class="fas fa-xmark"></i></button>
+          </div>
+          <div id="terminal-logs" class="scrollable"></div>
+          <div id="typing-indicator" class="hidden">
+            <span class="indicator-text">Savia sta elaborando…</span>
+          </div>
+          <span id="initialization-log" hidden></span>
+        </aside>
+
+        <!-- barra dei comandi -->
+        <!-- conferma per le azioni rischiose: clic, Invio/Esc, oppure "sì" / "no" a voce -->
+        <div id="hud-confirm" role="alertdialog" aria-labelledby="hud-confirm-title" hidden>
+          <div class="hc-icon" aria-hidden="true"><i class="fas fa-triangle-exclamation"></i></div>
+          <div class="hc-body">
+            <h3 id="hud-confirm-title"></h3>
+            <pre id="hud-confirm-code" hidden></pre>
+            <p id="hud-confirm-detail"></p>
+            <p class="hc-hint">Puoi anche dire «sì» o «no».</p>
+          </div>
+          <div class="hc-btns">
+            <button type="button" id="hud-confirm-no">Annulla</button>
+            <button type="button" id="hud-confirm-yes">Esegui</button>
           </div>
         </div>
 
-        <div class="nav-rail-item" onclick="window.location.href='knowledge.html'">
-          <div class="nav-icon"><i class="fas fa-database"></i></div>
-          <div class="nav-label">
-            <span class="nav-label-main">Conoscenza</span>
+        <div class="cmd-bar">
+          <button class="cmd-mic" id="hud-mic" type="button" title="Parla (Spazio)" aria-label="Parla adesso">
+            <i class="fas fa-microphone" id="chat-vc-mic"></i>
+          </button>
+          <form id="terminal-input-form" class="cmd-form">
+            <input type="text" id="terminal-input" autocomplete="off" spellcheck="false" placeholder="Scrivi qui, oppure di' «Savia»…" />
+            <button type="submit" id="btn-submit-cmd" class="cmd-send" title="Invia (Invio)" aria-label="Invia"><i class="fas fa-arrow-up"></i></button>
+          </form>
+          <div class="cmd-tools">
+            <button class="cmd-tool" id="vc-wake-toggle" type="button" title="Ascolto continuo: risponde quando dici «Savia»"><i class="fas fa-ear-listen"></i><span>Ascolto</span></button>
+            <button class="cmd-tool" id="btn-auto-speak" type="button" title="Leggi le risposte ad alta voce"><i class="fas fa-volume-high"></i><span>Voce</span></button>
+            <button class="cmd-tool" id="btn-stop" type="button" title="Ferma la risposta (Esc)"><i class="fas fa-stop"></i><span>Ferma</span></button>
+            <button class="cmd-tool" id="btn-chat-toggle" type="button" title="Mostra la trascrizione (Ctrl+T)"><i class="fas fa-align-left"></i><span>Trascrizione</span></button>
           </div>
-        </div>
-
-        <div class="nav-rail-item" onclick="window.location.href='news.html'">
-          <div class="nav-icon"><i class="fas fa-newspaper"></i></div>
-          <div class="nav-label">
-            <span class="nav-label-main">Notizie</span>
-          </div>
-        </div>
-
-      </div>
-
-      <div class="nav-rail-footer">
-        <div class="nav-rail-section-label">Servizi</div>
-        <div class="nav-rail-item" id="svc-cognitive" style="cursor:default;">
-          <div class="nav-icon"><i class="fas fa-brain"></i></div>
-          <div class="nav-label">
-            <span class="nav-label-main">Nucleo AI</span>
-          </div>
-          <span class="item-status offline" id="ai-status-dot"></span>
-        </div>
-        <div class="nav-rail-item" id="svc-telemetry" style="cursor:default;">
-          <div class="nav-icon"><i class="fas fa-chart-line"></i></div>
-          <div class="nav-label">
-            <span class="nav-label-main">Sistema</span>
-          </div>
-        </div>
-        <div class="nav-rail-item" id="svc-fileindexing" style="cursor:pointer;">
-          <div class="nav-icon"><i class="fas fa-folder-tree"></i></div>
-          <div class="nav-label">
-            <span class="nav-label-main">File</span>
-          </div>
-        </div>
-      </div>
-    </aside>
-
-    <section id="central-core-container">
-
-      <div id="view-terminal" class="view-panel flex-grow-column">
-        <div id="central-reactor-hud" class="hud-panel-flat orb-stage">
-          <div id="savia-orb-wrap">
-            <canvas id="savia-orb"></canvas>
-            <div id="reactor-fallback" style="display:none;">
-              <div class="reactor-outer-ring">
-                <svg class="reactor-svg" viewBox="0 0 200 200">
-                  <circle class="ring ring-outer" cx="100" cy="100" r="85" />
-                  <circle class="ring ring-segmented" cx="100" cy="100" r="70" stroke-dasharray="15 8" />
-                  <circle class="ring ring-inner" cx="100" cy="100" r="55" stroke-dasharray="8 4" />
-                  <g class="reactor-nodes">
-                    <circle cx="100" cy="30" r="5" class="node" />
-                    <circle cx="170" cy="100" r="5" class="node" />
-                    <circle cx="100" cy="170" r="5" class="node" />
-                    <circle cx="30" cy="100" r="5" class="node" />
-                  </g>
-                  <circle class="ring-core" cx="100" cy="100" r="22" />
-                  <path d="M100 10V45 M100 155V190 M10 100H45 M155 100H190" stroke="rgba(255,171,46,0.4)" stroke-width="1.5" />
-                </svg>
-              </div>
-            </div>
-            <div class="reactor-status-overlay orb-status">
-              <div class="core-freq-label">Stato</div>
-              <div class="core-freq-value" id="system-bridge-status">Connessione…</div>
-            </div>
-            <button id="btn-chat-toggle" class="hud-action-btn" title="Mostra / nascondi chat">
-              <i class="fas fa-comment-dots"></i> Chat
-            </button>
-          </div>
-        </div>
-
-        <div id="chat-terminal-panel" class="hud-panel flex-grow chat-overlay hidden-chat">
-          <div class="panel-header">
-            <h2>Chat</h2>
-            <span class="sub-header-telemetry" id="chat-model-info">xKiro · qwen3.7-max</span>
-            <div id="voice-chat-indicator">
-              <i class="fas fa-microphone vc-mic idle" id="chat-vc-mic"></i>
-              <span class="vc-label" id="chat-vc-label">VOICE</span>
-            </div>
-          </div>
-
-          <div class="panel-content flex-column-layout">
-            <div id="terminal-logs" class="scrollable">
-              <div class="log-message system">
-                <span class="log-timestamp">[18:34:53]</span>
-                <span class="log-sender">[Savia]:</span>
-                <span class="log-text">Pronta.</span>
-              </div>
-              <div class="log-message system">
-                <span class="log-timestamp">[18:34:54]</span>
-                <span class="log-sender">[Stato]:</span>
-                <span class="log-text" id="initialization-log">Connessione…</span>
-              </div>
-            </div>
-
-            <div id="typing-indicator" class="hidden">
-              <span class="indicator-text">Savia sta rispondendo…</span>
-              <div class="progress-bar-container">
-                <div class="progress-bar-pulse"></div>
-              </div>
-            </div>
-
-            <form id="terminal-input-form">
-              <div class="input-glow-wrapper">
-                <span class="terminal-prompt">&gt;&gt;</span>
-                <input type="text" id="terminal-input" autocomplete="off" placeholder="Scrivi un messaggio…" />
-                <button type="submit" id="btn-submit-cmd">
-                  <span class="btn-text">Invia</span>
-                  <span class="btn-glitch"></span>
-                </button>
-              </div>
-            </form>
-          </div>
+          <span id="chat-vc-label" hidden></span>
         </div>
       </div>
 
+      <!-- ═══ Editor integrato ═══ -->
       <div id="view-editor" class="view-panel hidden">
         <div id="editor-panel" class="hud-panel-flat flex-grow-column" style="margin:0;border-radius:0;height:100%;">
           <div id="editor-header">
@@ -202,21 +174,21 @@
               <span id="editor-filename" class="editor-filename">Nessun file</span>
             </div>
             <div id="editor-controls">
-              <button class="hud-action-btn" id="btnEditorOpen" title="Open file" style="font-size:9px;padding:6px 10px;">
+              <button class="hud-action-btn" id="btnEditorOpen" title="Apri file" style="font-size:9px;padding:6px 10px;">
                 <i class="fas fa-folder-open"></i>
               </button>
-              <button class="hud-action-btn" id="btnEditorNew" title="New file" style="font-size:9px;padding:6px 10px;">
+              <button class="hud-action-btn" id="btnEditorNew" title="Nuovo file" style="font-size:9px;padding:6px 10px;">
                 <i class="fas fa-file"></i>
               </button>
               <button class="hud-action-btn" id="btnEditorSave" style="font-size:9px;padding:6px 12px;">
-                <i class="fas fa-save"></i> SAVE
+                <i class="fas fa-save"></i> Salva
               </button>
             </div>
           </div>
           <div id="editor-body" style="display:flex;flex:1;min-height:0;">
             <div id="editor-file-tree" class="hidden">
               <div id="file-tree-header">
-                <span id="file-tree-title">EXPLORE PROJECT</span>
+                <span id="file-tree-title">Progetto</span>
                 <button id="btn-close-tree" class="hud-action-btn" style="font-size:7px;padding:2px 6px;border:none;background:none;">
                   <i class="fas fa-times"></i>
                 </button>
@@ -234,89 +206,116 @@
       </div>
 
     </section>
-
-    <aside id="right-sidebar" class="hud-panel">
-      <!-- Clock Panel at the top of the right sidebar -->
-      <div class="sidebar-clock-panel">
-        <div class="panel-header sidebar-clock-header">
-          <h2>Ora</h2>
-        </div>
-        <div id="clock-display">00:00:00</div>
-      </div>
-
-      <div id="sidebar-telemetry-container" class="sidebar-subview flex-grow-column">
-        <div class="panel-header">
-          <h2>Sistema</h2>
-          <span class="sub-header-telemetry">Live</span>
-        </div>
-
-        <div class="panel-content scrollable">
-          <div class="telemetry-card">
-            <div class="card-header">
-              <span>CPU</span>
-              <span id="txt-cpu-load">0%</span>
-            </div>
-            <div class="progress-gauge">
-              <div class="gauge-fill neon-cyan-glow" id="fill-cpu" style="width: 0%"></div>
-            </div>
-          </div>
-
-          <div class="telemetry-card">
-            <div class="card-header">
-              <span>Memoria</span>
-              <span id="txt-mem-load">0 GB</span>
-            </div>
-            <div class="progress-gauge">
-              <div class="gauge-fill neon-purple-glow" id="fill-mem" style="width: 0%"></div>
-            </div>
-          </div>
-
-          <div class="telemetry-card">
-            <div class="card-header">
-              <span>Rete AI</span>
-              <span id="txt-ping-load">-- ms</span>
-            </div>
-            <div class="progress-gauge">
-              <div class="gauge-fill neon-gold-glow" id="fill-ping" style="width: 0%"></div>
-            </div>
-          </div>
-
-          <div class="telemetry-card">
-            <div class="card-header">
-              <span>Batteria</span>
-              <span id="txt-battery-load">N/A</span>
-            </div>
-            <div class="progress-gauge">
-              <div class="gauge-fill neon-cyan-glow" id="fill-battery" style="width: 0%"></div>
-            </div>
-          </div>
-
-          <div class="hud-control-group">
-            <h3>Memoria <span class="mem-badge" id="mem-badge">…</span></h3>
-            <div class="mem-section">
-              <div class="mem-header" id="mem-projects-header">
-                <i class="fas fa-folder-open"></i> Progetti <span class="mem-count" id="mem-projects-count">0</span>
-              </div>
-              <div class="mem-list" id="mem-projects-list"></div>
-            </div>
-            <button class="mem-scan-btn" id="mem-scan-btn"><i class="fas fa-sync-alt"></i> Scansiona progetti</button>
-          </div>
-        </div>
-
-        <div class="sidebar-ticker-footer" id="system-logs-ticker">
-          <div class="ticker-title">Eventi</div>
-          <div class="ticker-content" id="ticker-events">
-            <div class="ticker-item">Memoria pronta.</div>
-            <div class="ticker-item">In ascolto.</div>
-          </div>
-        </div>
-      </div>
-
-    </aside>
-
   </main>
 
-  <div id="hud-scanlines"></div>
+  <!-- ═══ Impostazioni ═══ -->
+  <div id="settings-scrim" hidden></div>
+  <aside id="settings-drawer" aria-label="Impostazioni" aria-hidden="true">
+    <div class="set-head">
+      <h2>Impostazioni</h2>
+      <button class="top-btn" id="btn-settings-close" type="button" aria-label="Chiudi le impostazioni"><i class="fas fa-xmark"></i></button>
+    </div>
+    <div class="set-body scrollable">
+
+      <section class="set-section">
+        <h3>Ascolto</h3>
+        <p class="set-status" id="set-stt-status">Riconoscimento vocale: verifica in corso…</p>
+        <label class="set-row">
+          <span>Microfono</span>
+          <select id="set-mic"></select>
+        </label>
+        <div class="set-level" title="Livello del microfono"><div id="set-mic-level"></div></div>
+        <label class="set-row">
+          <span>Precisione</span>
+          <select id="set-stt-model">
+            <option value="Xenova/whisper-base">Veloce (consigliata)</option>
+            <option value="Xenova/whisper-small">Accurata, più lenta</option>
+          </select>
+        </label>
+        <button class="set-toggle" id="vc-continuous-toggle" type="button" aria-pressed="false">
+          <span><b>Conversazione continua</b><small>Dopo una risposta resta in ascolto qualche secondo, senza ripetere «Savia».</small></span><i></i>
+        </button>
+        <button class="set-toggle" id="vc-barge-toggle" type="button" aria-pressed="false">
+          <span><b>Interrompi a voce</b><small>Mentre parla, «Savia» o «basta» la fermano subito.</small></span><i></i>
+        </button>
+        <button class="set-action" id="set-voice-test" type="button"><i class="fas fa-microphone"></i> Prova: parla adesso</button>
+      </section>
+
+      <section class="set-section">
+        <h3>Voce di Savia</h3>
+        <p class="set-status" id="set-tts-status"></p>
+        <label class="set-row">
+          <span>Motore</span>
+          <select id="set-tts-engine">
+            <option value="auto">ElevenLabs (consigliato)</option>
+            <option value="system">Voce del sistema</option>
+          </select>
+        </label>
+        <label class="set-row" id="set-el-voice-row">
+          <span>Voce ElevenLabs</span>
+          <select id="set-el-voice"></select>
+        </label>
+        <label class="set-row">
+          <span>Voce del sistema</span>
+          <select id="set-sys-voice"></select>
+        </label>
+        <label class="set-row">
+          <span>Velocità <output id="set-tts-rate-out">1.0×</output></span>
+          <input type="range" id="set-tts-rate" min="0.8" max="1.3" step="0.05" value="1">
+        </label>
+        <label class="set-row set-row-stack">
+          <span>Chiave ElevenLabs</span>
+          <span class="set-inline">
+            <input type="password" id="set-el-key" autocomplete="off" placeholder="Incolla la chiave ElevenLabs">
+            <button class="set-mini" id="set-el-key-save" type="button">Salva</button>
+          </span>
+        </label>
+        <button class="set-action" id="set-tts-test" type="button"><i class="fas fa-play"></i> Ascolta una frase di prova</button>
+      </section>
+
+      <section class="set-section">
+        <h3>Nucleo AI</h3>
+        <p class="set-status" id="set-ai-status"></p>
+        <label class="set-row">
+          <span>Fornitore</span>
+          <select id="set-ai-preset"></select>
+        </label>
+        <label class="set-row set-row-stack">
+          <span>Indirizzo API</span>
+          <input type="text" id="set-ai-url" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="set-row set-row-stack">
+          <span>Chiave API</span>
+          <input type="password" id="set-ai-key" autocomplete="off" placeholder="Incolla la chiave API">
+        </label>
+        <label class="set-row">
+          <span>Modello</span>
+          <select id="model-select"></select>
+        </label>
+        <button class="set-toggle" id="set-ai-local" type="button" aria-pressed="true">
+          <span><b>Riserva locale</b><small>Se il fornitore non risponde, usa un modello Ollama su questo PC.</small></span><i></i>
+        </button>
+        <button class="set-action" id="set-ai-save" type="button"><i class="fas fa-check"></i> Salva e riconnetti</button>
+        <label class="set-row">
+          <span>Personalità</span>
+          <select id="agent-select"></select>
+        </label>
+      </section>
+
+      <section class="set-section">
+        <h3>Interfaccia</h3>
+        <button class="set-toggle active" id="btn-sound" type="button" aria-pressed="true">
+          <span><b>Suoni dell'interfaccia</b><small>Clic e segnali di attivazione.</small></span><i></i>
+        </button>
+        <p class="set-keys">
+          <span id="kb-global">Da qualunque programma: <span id="kb-quick"></span> barra rapida · <span id="kb-talk"></span> parla subito<br></span>
+          Qui: <kbd>Spazio</kbd> parla · <kbd>Esc</kbd> ferma · <kbd>/</kbd> scrivi · <kbd>Ctrl</kbd>+<kbd>T</kbd> trascrizione · <kbd>Ctrl</kbd>+<kbd>,</kbd> impostazioni
+        </p>
+      </section>
+    </div>
+  </aside>
+
+  <div id="hud-scanlines" class="disabled"></div>
 
   <div id="boot-overlay">
     <div class="boot-core">
@@ -332,20 +331,21 @@
       <div id="boot-bar" class="boot-progress-fill"></div>
     </div>
     <div class="boot-footer">
-      <span>SYSTEM BOOT</span>
+      <span>AVVIO DEL SISTEMA</span>
       <span id="boot-state">0%</span>
     </div>
   </div>
 
-  <audio id="audio-click" src="https://assets.mixkit.co/active_storage/sfx/2568/2568-84.wav" preload="none"></audio>
-  <audio id="audio-beep" src="https://assets.mixkit.co/active_storage/sfx/951/951-84.wav" preload="none"></audio>
+  <!-- i suoni sono sintetizzati in shared.js: questi elementi restano solo come riferimenti -->
+  <audio id="audio-click" preload="none"></audio>
+  <audio id="audio-beep" preload="none"></audio>
 
   <div id="logs-modal" class="hidden-modal">
     <div id="logs-modal-content" class="hud-panel-flat">
       <header class="modal-header">
         <div class="modal-title-left">
           <span class="system-status-indicator blink"></span>
-          <span class="modal-title-text">Log di sistema</span>
+          <span class="modal-title-text">Registro di sistema</span>
         </div>
         <div class="modal-header-right">
           <span id="modal-clock">00:00:00</span>
@@ -357,12 +357,11 @@
         <div class="filter-group">
             <button class="filter-btn active" data-filter="all">Tutti</button>
             <button class="filter-btn" data-filter="sys">Sistema</button>
-            <button class="filter-btn" data-filter="particles">Particelle</button>
             <button class="filter-btn" data-filter="ai">AI</button>
             <button class="filter-btn" data-filter="warn">Avvisi</button>
         </div>
         <div class="modal-telemetry">
-          Log: <span id="modal-logs-count">0</span>
+          Voci: <span id="modal-logs-count">0</span>
         </div>
       </section>
 
@@ -372,11 +371,11 @@
 
       <footer class="modal-footer-box">
         <div class="footer-left">
-          <span>Log di Savia</span>
+          <span>Registro di Savia</span>
         </div>
         <div class="footer-right">
             <button id="btn-clear-modal-logs" class="hud-action-btn-danger">
-              <span class="indicator red"></span> Pulisci
+              <span class="indicator red"></span> Svuota
             </button>
             <button id="btn-close-modal-footer" class="hud-action-btn-primary">
               Chiudi
@@ -391,6 +390,8 @@
   <script src="shared.js"></script>
   <script src="agents.js"></script>
   <script src="actions-config.js"></script>
+  <script src="tts.js"></script>
+  <script src="intents.js"></script>
   <script src="cognitive.js"></script>
   <script src="news.js"></script>
   <script src="telemetry.js"></script>
@@ -401,92 +402,9 @@
   <script src="voice-control.js"></script>
   <script src="knowledge-base.js"></script>
   <script src="editor-integrated.js"></script>
-
-  <script>
-    // Chat a scomparsa (default chiusa): il globo resta protagonista
-    (function initChatToggle() {
-      var panel = document.getElementById('chat-terminal-panel');
-      var btn = document.getElementById('btn-chat-toggle');
-      function setOpen(open) {
-        if (!panel) return;
-        panel.classList.toggle('hidden-chat', !open);
-        if (btn) btn.classList.toggle('active', open);
-        try { localStorage.setItem('savia-chat-open', open ? '1' : '0'); } catch (e) {}
-        if (open) {
-          var input = document.getElementById('terminal-input');
-          if (input) setTimeout(function () { input.focus(); }, 120);
-          var logs = document.getElementById('terminal-logs');
-          if (logs) logs.scrollTop = logs.scrollHeight;
-        }
-      }
-      window.saviaToggleChat = function (force) {
-        var isOpen = panel && !panel.classList.contains('hidden-chat');
-        setOpen(typeof force === 'boolean' ? force : !isOpen);
-      };
-      if (btn) btn.addEventListener('click', function () { window.saviaToggleChat(); });
-      var open = false;
-      try { open = localStorage.getItem('savia-chat-open') === '1'; } catch (e) {}
-      setOpen(open);
-    })();
-
-    // Agent selector in sidebar
-    document.addEventListener('DOMContentLoaded', function() {
-      var sel = document.getElementById('agent-select');
-      if (sel) {
-        sel.addEventListener('change', function() {
-          var agentId = this.value;
-          setActiveAgent(agentId);
-          var agent = AGENTS[agentId];
-          var dot = document.getElementById('agent-dot');
-          var statusText = document.getElementById('agent-status-text');
-          if (dot) dot.style.background = agent ? agent.color : 'var(--accent-cyan)';
-          if (statusText) statusText.textContent = agent ? agent.name : 'Automatico';
-          playAudio(audioClick);
-          addTickerEvent('agent', 'Agente: ' + (agent ? agent.name : 'Automatico'));
-        });
-      }
-
-      document.addEventListener('savia-response-complete', function(e) {
-        var dot = document.getElementById('agent-dot');
-        var statusText = document.getElementById('agent-status-text');
-        var agent = AGENTS[currentAgentId];
-        if (dot) dot.style.background = agent ? agent.color : 'var(--accent-cyan)';
-        if (statusText) statusText.textContent = agent ? agent.name : 'Automatico';
-      });
-
-      var params = new URLSearchParams(window.location.search);
-      if (params.get('view') === 'editor') {
-        showEditorView();
-        var filePath = params.get('file');
-        if (filePath && window.loadFileInEditor) {
-          window.loadFileInEditor(decodeURIComponent(filePath));
-        }
-      }
-    });
-
-    // Legacy public API used by other scripts
-    window.hideAllViews = function() {
-      ['view-terminal', 'view-editor'].forEach(function(id) {
-        var el = document.getElementById(id);
-        if (el) el.classList.add('hidden');
-      });
-      document.querySelectorAll('#left-sidebar .module-item').forEach(function(el) {
-        el.classList.remove('active');
-        var dot = el.querySelector('.item-status');
-        if (dot) dot.className = 'item-status offline';
-      });
-    };
-    window.showTerminalView = function() {
-      navigateTo('index.html');
-    };
-    window.showEditorView = function(filePath) {
-      navigateTo('editor', filePath ? { file: filePath } : null);
-    };
-    window.toggleEditorSidebar = function(show) {
-      var section = document.getElementById('editor-sidebar-section');
-      if (section) section.style.display = show ? '' : 'none';
-    };
-  </script>
+  <script src="hud.js"></script>
+  <script src="hud-actions.js"></script>
+  <script src="settings.js"></script>
   <script src="nav-windows.js"></script>
 </body>
 </html>

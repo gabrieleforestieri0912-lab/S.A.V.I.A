@@ -13,11 +13,43 @@ let systemLogsBuffer = [];
 const audioClick = document.getElementById('audio-click');
 const audioBeep = document.getElementById('audio-beep');
 
+// Effetti sonori sintetizzati (nessun file esterno): click, beep, attivazione…
+let sfxCtx = null;
+const SFX = {
+  click: [[1400, 0, 0.045, 0.05, 'sine']],
+  beep: [[340, 0, 0.11, 0.07, 'triangle'], [250, 0.1, 0.16, 0.06, 'triangle']],
+  wake: [[660, 0, 0.09, 0.06, 'sine'], [990, 0.08, 0.14, 0.06, 'sine']],
+  done: [[880, 0, 0.07, 0.045, 'sine'], [660, 0.07, 0.12, 0.04, 'sine']]
+};
+
+function playSfx(name) {
+  if (!soundEnabled) return;
+  const notes = SFX[name] || SFX.click;
+  try {
+    if (!sfxCtx) sfxCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (sfxCtx.state === 'suspended') sfxCtx.resume().catch(() => {});
+    const t0 = sfxCtx.currentTime + 0.005;
+    for (const [freq, at, dur, vol, type] of notes) {
+      const osc = sfxCtx.createOscillator();
+      const gain = sfxCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0 + at);
+      gain.gain.setValueAtTime(0.0001, t0 + at);
+      gain.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
+      osc.connect(gain).connect(sfxCtx.destination);
+      osc.start(t0 + at);
+      osc.stop(t0 + at + dur + 0.02);
+    }
+  } catch (e) { /* audio non disponibile */ }
+}
+window.saviaSfx = playSfx;
+
 function playAudio(audio) {
-  if (soundEnabled && audio) {
-    audio.currentTime = 0;
-    audio.play().catch(() => {});
-  }
+  if (!soundEnabled) return;
+  if (typeof audio === 'string') { playSfx(audio); return; }
+  if (audio && audio.id === 'audio-beep') { playSfx('beep'); return; }
+  playSfx('click');
 }
 
 const btnMin = document.getElementById('btn-minimize');
@@ -50,7 +82,7 @@ updateClock();
 const clockDisplay = document.getElementById('clock-display');
 if (clockDisplay) {
   clockDisplay.style.cursor = 'pointer';
-  clockDisplay.title = 'Click to open Global Timeline';
+  clockDisplay.title = 'Apri la mappa del mondo';
   clockDisplay.addEventListener('click', function () {
     playAudio(audioClick);
     window.saviaOpen('globe.html');
@@ -121,14 +153,24 @@ function addTickerEvent(prefix, msg) {
     const key = `ticker:${msg}`;
     if (!window.__NOTIF_DEDUP[key] || (now - window.__NOTIF_DEDUP[key]) >= dedupMs) {
       window.__NOTIF_DEDUP[key] = now;
-      sendNotification(msg, prefix === 'error' ? 'error' : 'warn', 6000);
+      if (typeof showToast === 'function') showToast(msg, 'warn', 6000);
     }
   }
 
   if (tickerEvents) {
     const tickerItem = document.createElement('div');
     tickerItem.className = 'ticker-item';
-    tickerItem.textContent = `[${timeStr}] [${prefix.toUpperCase()}] ${msg}`;
+    // prefisso e messaggio separati: l'HUD principale mostra solo ora e testo
+    const pre = document.createElement('span');
+    pre.className = 'tk-pre';
+    pre.textContent = `[${timeStr}] [${prefix.toUpperCase()}] `;
+    const body = document.createElement('span');
+    body.className = 'tk-msg';
+    body.textContent = String(msg).replace(/^\[(?:SYS|EXEC|FS|REG|SVC)\]\s*/i, '');
+    tickerItem.dataset.time = timeStr.slice(0, 5);
+    tickerItem.dataset.kind = prefix;
+    tickerItem.appendChild(pre);
+    tickerItem.appendChild(body);
     tickerEvents.appendChild(tickerItem);
     if (tickerEvents.children.length > 5) {
       tickerEvents.removeChild(tickerEvents.firstChild);
@@ -192,7 +234,6 @@ if (logsTicker) {
     updateModalClock();
     const body = document.getElementById('modal-logs-body');
     setTimeout(() => { if (body) body.scrollTop = body.scrollHeight; }, 50);
-    addTickerEvent('sys', 'Detailed log console expanded.');
   });
 }
 
@@ -209,7 +250,7 @@ if (btnClearLogs) {
     systemLogsBuffer = [];
     modalLogsList.innerHTML = '';
     updateLogsCount();
-    addTickerEvent('sys', 'System log buffer wiped.');
+    addTickerEvent('sys', 'Log di sistema svuotati.');
   });
 }
 
@@ -233,22 +274,20 @@ filterButtons.forEach(btn => {
 
 async function initSystemInfo() {
   if (!window.electronAPI || !window.electronAPI.getSystemInfo) {
-    addTickerEvent('sys', 'Frameless HUD renderer contexts bound [env: browser].');
+    addTickerEvent('sys', 'Interfaccia aperta nel browser: funzioni di sistema non disponibili.');
     return;
   }
   try {
     const info = await window.electronAPI.getSystemInfo();
-    addTickerEvent('sys', `Host: ${info.hostname} | User: ${info.username} | OS: ${info.platform}/${info.arch}`);
-    addTickerEvent('sys', `CPU: ${info.cpuModel} (${info.cpuCores} cores) | RAM: ${info.totalMemGB}GB`);
-    addTickerEvent('sys', `Runtime: Electron ${info.electronVersion} / Node ${info.nodeVersion}`);
-    addTickerEvent('sys', 'HUD renderer contexts bound. IPC bridge secured.');
+    const cpu = String(info.cpuModel || '').replace(/\(R\)|\(TM\)|\d+th Gen|Intel|Core|CPU|Processor/gi, '').replace(/\s+/g, ' ').trim();
+    addTickerEvent('sys', `${info.hostname}: ${cpu}, ${info.cpuCores} core, ${info.totalMemGB} GB di RAM.`);
 
     if (svcCognitive) {
       const desc = svcCognitive.querySelector('.item-desc');
-      if (desc) desc.textContent = 'AI Bridge Initializing...';
+      if (desc) desc.textContent = 'Collegamento al nucleo AI…';
     }
   } catch(e) {
-    addTickerEvent('warn', `System info query failed: ${e.message}`);
+    addTickerEvent('warn', `Informazioni di sistema non disponibili: ${e.message}`);
   }
 }
 
@@ -373,6 +412,11 @@ function showToast(msg, type = 'info', duration = 3000) {
 const URGENCY_MAP = { info: 'normal', success: 'normal', warn: 'critical', error: 'critical' };
 
 function sendNotification(msg, type = 'info', duration = 4000) {
+  // per avvisi ed errori il toast lo mostra già addTickerEvent
+  if (type === 'warn' || type === 'error') {
+    if (!window.__NOTIF_DEDUP) window.__NOTIF_DEDUP = {};
+    window.__NOTIF_DEDUP['ticker:' + msg] = Date.now();
+  }
   showToast(msg, type, duration);
   addTickerEvent(type, msg);
 
@@ -403,7 +447,7 @@ if (window.electronAPI && window.electronAPI.onReminderFired) {
 
 const NAV_HISTORY = [];
 const NAV_PAGES = {
-  'index.html':       { title: 'Chat', section: 'view-terminal', icon: 'fa-brain' },
+  'index.html':       { title: 'Nucleo', section: 'view-terminal', icon: 'fa-brain' },
   'editor':           { title: 'Editor', section: 'view-editor', icon: 'fa-code' },
   'terminal.html':    { title: 'Terminale', external: true },
   'globe.html':       { title: 'Mondo', external: true },
@@ -413,7 +457,7 @@ const NAV_PAGES = {
 
 // True quando la pagina corrente vive in una finestra-strumento dedicata
 // (in tal caso "index.html" deve riportare al centro di comando, non cambiare vista)
-const IS_TOOL_WINDOW = /(?:terminal|globe|knowledge|face-training)\.html$/.test(location.pathname);
+const IS_TOOL_WINDOW = /(?:terminal|globe|knowledge|news|stats|editor|face-training)\.html$/.test(location.pathname);
 
 let navReady = false;
 let currentNavPage = null;
@@ -473,7 +517,7 @@ function navigateTo(pageId, params = null, pushHistory = true) {
 
 function updateSidebarActive(pageId) {
   const map = {
-    'index.html': ['proj-saviacore'],
+    'index.html': ['nav-chat'],
     'editor':     ['nav-editor'],
     'terminal.html': [], 'globe.html': [],
     'knowledge.html': [], 'news.html': [],
@@ -488,6 +532,9 @@ function updateSidebarActive(pageId) {
     } else if (dot) {
       dot.className = 'item-status offline';
     }
+  });
+  document.querySelectorAll('.rail-btn[data-nav-page]').forEach(function(el) {
+    el.classList.toggle('active', el.dataset.navPage === pageId);
   });
 }
 
@@ -536,17 +583,13 @@ document.addEventListener('DOMContentLoaded', function() {
   updateSidebarActive('index.html');
   updateClockTitle(NAV_PAGES['index.html'].title);
 
-  document.querySelectorAll('#left-sidebar .nav-rail-item').forEach(function(el) {
+  document.querySelectorAll('#left-sidebar .nav-rail-item, .rail-btn[data-nav-page]').forEach(function(el) {
     if (el.getAttribute('onclick')) return;
-    const onclick = el.getAttribute('onclick');
     el.addEventListener('click', function() {
+      playAudio('click');
       const pageId = el.dataset.navPage;
       if (pageId) navigateTo(pageId);
     });
-  });
-
-  document.getElementById('clock-display')?.addEventListener('click', function() {
-    navigateTo('globe.html');
   });
 
   document.getElementById('btn-test-notif')?.addEventListener('click', function() {

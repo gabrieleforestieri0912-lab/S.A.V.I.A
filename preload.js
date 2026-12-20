@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  // sistema operativo: win32 | darwin | linux
+  platform: process.platform,
   // Window controls
   minimize: () => ipcRenderer.send('window-minimize'),
   maximize: () => ipcRenderer.send('window-maximize'),
@@ -12,9 +14,37 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Power-on vocale: risveglia la finestra principale dalla tray
   revealWindow: () => ipcRenderer.send('window-reveal'),
 
-  // STT locale (Whisper via main process) — fallback al cloud Speech API
+  // STT locale (Whisper nel main process) — motore vocale unico
   sttLoad: () => ipcRenderer.invoke('stt-load'),
+  sttStatus: () => ipcRenderer.invoke('stt-status'),
   sttTranscribe: (pcm16) => ipcRenderer.invoke('stt-transcribe', pcm16),
+  onSttEvent: (callback) => {
+    ipcRenderer.on('stt-event', (event, data) => callback(data));
+  },
+
+  // Cervello locale di riserva (Ollama) quando il provider AI non risponde
+  aiLocalEnsure: () => ipcRenderer.invoke('ai-local-ensure'),
+  aiLocalStatus: () => ipcRenderer.invoke('ai-local-status'),
+
+  // Controllo del PC: comandi istantanei (src/main/pc.js)
+  pcRun: (req) => ipcRenderer.invoke('pc-run', req),
+  pcSuggest: (query) => ipcRenderer.invoke('pc-suggest', { query }),
+  pcContext: () => ipcRenderer.invoke('pc-context'),
+  pcRefreshApps: () => ipcRenderer.invoke('pc-refresh-apps'),
+  pcConfirmReply: (id, ok) => ipcRenderer.invoke('pc-confirm-reply', { id, ok }),
+  onPcConfirm: (callback) => ipcRenderer.on('pc-confirm-request', (event, data) => callback(data)),
+  onPcConfirmClosed: (callback) => ipcRenderer.on('pc-confirm-closed', (event, data) => callback(data)),
+
+  // Barra rapida (Alt+Spazio da qualunque programma)
+  quickHide: () => ipcRenderer.send('quick-hide'),
+  quickOpen: (mode) => ipcRenderer.send('quick-open', mode),
+  quickResize: (height) => ipcRenderer.send('quick-resize', height),
+  quickAsk: (payload) => ipcRenderer.send('quick-ask', payload),
+  onQuickAsk: (callback) => ipcRenderer.on('quick-ask', (event, data) => callback(data)),
+  quickReply: (payload) => ipcRenderer.send('quick-reply', payload),
+  onQuickReply: (callback) => ipcRenderer.on('quick-reply', (event, data) => callback(data)),
+  onQuickShow: (callback) => ipcRenderer.on('quick-show', (event, data) => callback(data)),
+  quickShortcut: () => ipcRenderer.invoke('quick-shortcut'),
 
   // Tool windows: apri pagina tool in nuova finestra (index.html → focus main)
   openToolPage: (page) => ipcRenderer.invoke('open-tool-page', page),

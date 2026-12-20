@@ -1,560 +1,241 @@
-# S.A.V.I.A — Cognitive HUD & AI Assistant
+# S.A.V.I.A — automatizza la tua vita con la voce
 
-**S.A.V.I.A** = **Smart Artificial Virtual Intelligence Assistant**
+**Di' «Savia» e il computer lo fa.** S.A.V.I.A è un assistente vocale per Windows, macOS e Linux, ispirato a JARVIS: apre e chiude programmi, gestisce finestre, musica e volume, trova i tuoi file, risponde alle domande e, quando serve, usa il computer al posto tuo. Il suo obiettivo è uno solo: farti perdere meno tempo possibile.
 
-**Versione:** 4.0.0
-**Runtime:** Electron 31 + Node.js
-**AI Engine:** xKiro (https://api.xkiro.com/v1, OpenAI-compatible) — modello selezionabile
-**Tema:** Cyberpunk HUD — Ispirato a JARVIS
+![Il nucleo di SAVIA in ascolto](docs/screenshots/nucleo.jpg)
+
+- **Parli, e succede.** «Savia, apri Spotify e metti play», «chiudi Chrome», «abbassa il volume al 30». I comandi comuni partono in pochi millisecondi, senza aspettare l'intelligenza artificiale.
+- **Da qualunque programma.** Una barra rapida, in stile Spotlight, si apre con una scorciatoia sopra quello che stai facendo: scrivi o parli, e lei esegue e sparisce.
+- **Un'AI che agisce, non solo risponde.** Per le richieste più complesse l'AI usa davvero il computer (terminale, file, ricerche), legge i risultati e ti risponde.
+- **La tua voce resta sul computer.** Il riconoscimento vocale (Whisper) gira in locale: l'audio non viene mandato a nessun servizio.
+- **Nulla di irreversibile senza il tuo sì.** Spegnere il computer, eliminare file o eseguire comandi che modificano il sistema chiedono conferma, anche a voce.
+
+> **English.** S.A.V.I.A is a JARVIS-style voice assistant for Windows, macOS and Linux that automates your computer by voice: say «Savia» and it opens and closes apps, manages windows, music and volume, finds your files and answers questions, using an AI that can run commands on your machine. Common commands run locally in milliseconds; speech recognition (Whisper) runs on your computer. It works with any OpenAI-compatible API (xKiro, OpenRouter, OpenAI) or a local Ollama model. The interface and voice commands are in Italian. Download it from [Releases](https://github.com/gabrieleforestieri0912-lab/S.A.V.I.A/releases/latest).
+
+## Scarica
+
+**[⬇ Scarica l'ultima versione](https://github.com/gabrieleforestieri0912-lab/S.A.V.I.A/releases/latest)** e scegli il file per il tuo sistema:
+
+| Sistema | File | Come si installa |
+|---|---|---|
+| **Windows 10 / 11** (64 bit) | `SAVIA-…-win-x64.exe` | Apri il file: si installa e parte da solo |
+| **macOS** (Apple Silicon: M1, M2, M3, M4) | `SAVIA-…-mac-arm64.dmg` | Apri il file e trascina SAVIA in Applicazioni |
+| **Linux** (64 bit) | `SAVIA-…-linux-x86_64.AppImage` | Rendilo eseguibile e aprilo (vedi sotto) |
+
+Al primo avvio SAVIA scarica il modello vocale Whisper (circa 80–150 MB): da quel momento il riconoscimento funziona anche senza internet.
+
+Si apre prima la schermata di accesso: puoi registrare il tuo volto oppure, dopo qualche secondo, scegliere **Accesso manuale**. Poi apri **Impostazioni › Nucleo AI** e incolla la chiave del fornitore AI (vedi [Configurazione](#configurazione)).
+
+<details>
+<summary><b>Windows: «Windows ha protetto il PC»</b></summary>
+
+L'installer non è ancora firmato digitalmente, quindi SmartScreen lo segnala al primo avvio. Clicca **Ulteriori informazioni › Esegui comunque**.
+</details>
+
+<details>
+<summary><b>macOS: primo avvio e permessi</b></summary>
+
+L'app non è ancora firmata da Apple. Al primo avvio fai **clic destro su SAVIA › Apri › Apri**. Se macOS dice che l'app «è danneggiata», esegui una volta nel Terminale:
+
+```bash
+xattr -cr /Applications/SAVIA.app
+```
+
+Poi concedi i permessi che SAVIA chiede:
+
+- **Microfono**: per sentirti.
+- **Accessibilità** (Impostazioni di Sistema › Privacy e sicurezza): per premere tasti e scrivere al posto tuo.
+- **Automazione**: per controllare le altre app (aprire, chiudere, musica).
+
+I Mac con processore Intel non sono supportati: la libreria del riconoscimento vocale esiste solo per Apple Silicon.
+</details>
+
+<details>
+<summary><b>Linux: avvio e strumenti consigliati</b></summary>
+
+```bash
+chmod +x SAVIA-*.AppImage
+./SAVIA-*.AppImage
+```
+
+- Su Ubuntu 22.04 e successive l'AppImage richiede `libfuse2` (`sudo apt install libfuse2`).
+- Su Ubuntu 24.04, se l'app non parte per un errore della «sandbox», avviala con `--no-sandbox`.
+- In alternativa scarica il `.tar.gz`, estrailo e avvia `savia`.
+
+SAVIA usa gli strumenti standard del desktop. Installa quelli che ti servono:
+
+```bash
+sudo apt install wmctrl xdotool playerctl brightnessctl plocate
+```
+
+| Strumento | Serve per |
+|---|---|
+| `wmctrl` | elencare, chiudere e passare tra le finestre |
+| `xdotool` | tasti e testo |
+| `playerctl` | musica |
+| `brightnessctl` | luminosità |
+| `plocate` | ricerca file veloce |
+
+Il volume usa `pactl` (già presente con PipeWire e PulseAudio). Su Wayland finestre e tasti funzionano solo con le app XWayland; per i tasti puoi installare `wtype`.
+</details>
 
 ---
 
-> **English.** S.A.V.I.A is a JARVIS-style AI assistant for Windows built with Electron: a
-> holographic HUD, voice commands with a wake word, multi-shell terminals, a RAG knowledge base,
-> multi-agent routing, reminders, and MCP servers to connect other apps. It talks to any
-> OpenAI-compatible API (xKiro by default). Install it with `npm install` and `npm start`, then
-> put your API key in `%APPDATA%\savia\savia-config.json` (see below).
+## Cosa puoi chiederle
 
-## Installazione
+Puoi dirlo a voce («Savia, …»), scriverlo nella barra in basso o nella barra rapida. Più comandi si concatenano con «e» o «poi».
 
-### Requisiti
+| Ambito | Esempi |
+|---|---|
+| **Programmi** | «apri Spotify e Chrome» · «chiudi Word» · «passa a Visual Studio Code» · «chiudi questa finestra» |
+| **Finestre** | «mostra il desktop» · «riduci a icona Chrome» · «affianca Word a sinistra» · «ingrandisci questa finestra» |
+| **Musica e audio** | «metti in pausa» · «canzone successiva» · «volume al 30» · «alza il volume» · «muto» |
+| **Schermo** | «luminosità al 60» · «fai uno screenshot» · «ritaglia lo schermo» |
+| **File e cartelle** | «cerca il file preventivo» e poi «apri il secondo» · «apri la cartella download» · «apri relazione.docx» |
+| **Web** | «apri YouTube» · «cerca su YouTube musica lofi» · «metti Bohemian Rhapsody su Spotify» · «dove si trova il Colosseo» |
+| **Impostazioni del sistema** | «apri le impostazioni del Wi-Fi» · «impostazioni bluetooth» · «impostazioni audio» |
+| **Tastiera** | «copia» · «incolla» · «salva» · «premi ctrl shift esc» · «digita ci vediamo alle cinque» |
+| **Tempo** | «che ore sono» · «che giorno è» · «timer 10 minuti» · «svegliami tra 20 minuti» |
+| **Sistema** | «blocca il PC» · «svuota il cestino» · «spegni il computer» · «riavvia il PC» |
+| **Tutto il resto** | «quanti file ci sono nei Download?» · «che versione di Node ho?» · «scrivimi una mail per disdire la palestra» |
 
-- **Windows 10/11** (molte funzioni di sistema usano PowerShell, CoreAudio e la tray di Windows)
-- **Node.js 20+** e npm
-- **Git**
-- Facoltativi: webcam (login con riconoscimento facciale), microfono (comandi vocali),
-  Python 3 con `pip install bleak` (scansione Bluetooth di prossimità in `tools/ble-scan.py`)
+Le richieste dell'ultima riga le gestisce l'AI, che può lanciare comandi sul computer e leggerne i risultati prima di risponderti. Scorciatoie come «copia» o «salva» usano automaticamente Cmd su Mac e Ctrl su Windows e Linux.
 
-Non servono strumenti di compilazione: `node-pty` e `onnxruntime-node` scaricano binari già pronti per Windows.
+### Cosa fa su ogni sistema
 
-### Passi
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Aprire, chiudere e passare tra le app | ✓ | ✓ | ✓ (`wmctrl`) |
+| Ridurre, ingrandire e affiancare finestre | ✓ | solo nascondere e mostrare | ✓ (`wmctrl`, `xdotool`) |
+| Volume e muto | ✓ | ✓ | ✓ (`pactl` o `amixer`) |
+| Musica: play, pausa, avanti, indietro | ✓ tutti i lettori | Spotify e Musica | ✓ (`playerctl`) |
+| Luminosità | ✓ schermo del portatile | con `brightness` (Homebrew) | ✓ (`brightnessctl`) |
+| Tasti e testo | ✓ | ✓ (permesso Accessibilità) | ✓ (`xdotool` o `wtype`) |
+| Ricerca file | indice di Windows | Spotlight | `plocate`, oppure scansione delle cartelle |
+| Blocca, spegni, riavvia, sospendi | ✓ | ✓ (blocco: spegne lo schermo) | ✓ (`loginctl`, `systemctl`) |
+| Comandi dell'AI | PowerShell | zsh | bash |
 
-```powershell
+## Veloce davvero
+
+Tempi misurati sull'app in esecuzione (portatile con Intel i7-13620H, Windows 11):
+
+| Azione | Tempo |
+|---|---|
+| «che ore sono» | 44 ms |
+| «apri la calcolatrice» | 54 ms |
+| «volume al 60» dalla barra rapida | 76 ms |
+| «cerca il file package.json» | 0,4 s |
+| Trascrizione di una frase detta a voce | circa 1,2–1,3 s |
+| Domanda all'AI che esegue un comando sul PC | 4–6 s, dipende dal fornitore AI |
+
+Perché è così rapida:
+
+- i comandi comuni sono riconosciuti direttamente in italiano, senza passare dall'AI;
+- su Windows un PowerShell resta sempre acceso con le funzioni di sistema già pronte, quindi non si paga l'avvio di un processo a ogni comando;
+- la trascrizione inizia già durante la pausa alla fine della frase;
+- l'AI esegue ogni azione appena l'ha scritta, mentre il resto della risposta sta ancora arrivando.
+
+## La barra rapida
+
+![La barra rapida con i suggerimenti](docs/screenshots/barra-rapida.png)
+
+Si apre sopra qualunque programma. Mentre scrivi propone le app installate e i comandi recenti, con **Invio** esegue e, se il comando è riuscito, si chiude da sola.
+
+| Scorciatoia (Windows e Linux) | Su Mac | Cosa fa |
+|---|---|---|
+| **Alt + Spazio** | **Option + Spazio** | apre la barra rapida |
+| **Ctrl + Alt + Spazio** | **Ctrl + Option + Spazio** | apre la barra già in ascolto: parla subito |
+| **Ctrl + Alt + S** | **Cmd + Option + S** | mostra o nasconde la finestra principale |
+
+Se una scorciatoia è già usata da un altro programma, SAVIA ne sceglie una di riserva (Ctrl + Maiusc + Spazio, Ctrl + Maiusc + Alt + Spazio) e la mostra in Impostazioni.
+
+## Sicurezza e privacy
+
+![La conferma prima di un comando che elimina file](docs/screenshots/conferma.jpg)
+
+- **Conferma solo quando serve.** Le azioni che leggono o aprono qualcosa partono subito. Spegnere o riavviare, svuotare il cestino, sovrascrivere file ed eseguire comandi che eliminano, installano o modificano il sistema mostrano una scheda di conferma. Puoi rispondere con un clic o dicendo «sì» o «no».
+- **Registro di tutto.** Ogni azione eseguita sul computer finisce in `savia-system-audit.log`, nella cartella dei dati di SAVIA:
+
+  | Sistema | Cartella dei dati |
+  |---|---|
+  | Windows | `%APPDATA%\SAVIA` |
+  | macOS | `~/Library/Application Support/SAVIA` |
+  | Linux | `~/.config/SAVIA` |
+
+- **Voce in locale.** Il microfono viene trascritto sul tuo computer con Whisper. Al fornitore AI arriva solo il testo delle richieste che i comandi istantanei non gestiscono da soli.
+- **Chiavi fuori dal codice.** Le chiavi API restano in `savia-config.json`, nella stessa cartella dei dati, e non fanno parte del repository.
+
+## Configurazione
+
+Tutto si regola da **Impostazioni** (icona in alto a destra, oppure **Ctrl + ,**).
+
+**Nucleo AI.** Funziona con qualunque servizio compatibile con le API di OpenAI. Sono già pronti:
+
+- xKiro;
+- OpenRouter;
+- OpenAI;
+- Ollama, in locale e gratuito.
+
+Incolla la chiave, scegli il modello e premi **Salva e riconnetti**. Con **Riserva locale** attiva, se il fornitore non risponde o rifiuta la chiave, SAVIA passa da sola a un modello [Ollama](https://ollama.com) installato sul computer.
+
+**Voce di SAVIA.** Con una chiave [ElevenLabs](https://elevenlabs.io) parla con una voce naturale; senza chiave usa le voci del sistema.
+
+**Ascolto.** Puoi scegliere il microfono e la precisione del riconoscimento («Veloce» o «Accurata»), e attivare:
+
+- **Conversazione continua**: dopo una risposta resta in ascolto qualche secondo, senza dover ripetere «Savia»;
+- **Interrompi a voce**: mentre parla, «Savia» o «basta» la fermano.
+
+Il riconoscimento di «Savia» tollera le storpiature tipiche («Sabia», «Xavia») ma ignora parole simili come «savio» o «se via», così i rumori di fondo non la attivano.
+
+Per avviarla insieme al sistema, nascosta e già in ascolto: clic destro sull'icona nell'area di notifica › **Avvia con Windows** (su macOS **Avvia al login**, su Linux **Avvia con il sistema**).
+
+## Per chi sviluppa
+
+Serve [Node.js](https://nodejs.org) 20 o superiore.
+
+```bash
 git clone https://github.com/gabrieleforestieri0912-lab/S.A.V.I.A.git
 cd S.A.V.I.A
 npm install
 npm start
 ```
 
-Al primo avvio si apre la schermata di login: puoi registrare il volto da **face-training** oppure, dopo
-qualche secondo, usare **Accesso manuale**.
+**Creare gli installer.** Ogni sistema crea il proprio:
 
-### Configurazione delle chiavi
-
-Nessuna chiave è scritta nel codice. S.A.V.I.A legge le impostazioni da `savia-config.json`,
-nella cartella dati dell'app: `%APPDATA%\savia\savia-config.json`. Il file viene creato
-dall'app; puoi anche crearlo a mano:
-
-```json
-{
-  "xkiroApiKey": "la-tua-chiave-xkiro",
-  "activeModel": "qwen/qwen3.7-max:free",
-  "elevenLabsKey": "",
-  "hotlineVoiceId": "",
-  "twilioAccountSid": "",
-  "twilioAuthToken": "",
-  "twilioPhoneNumber": ""
-}
+```bash
+npm run dist:win     # su Windows → dist/SAVIA-…-win-x64.exe
+npm run dist:mac     # su macOS   → dist/SAVIA-…-mac-arm64.dmg
+npm run dist:linux   # su Linux   → dist/SAVIA-…-linux-x86_64.AppImage e .tar.gz
 ```
 
-| Chiave | Serve per | Obbligatoria |
-| --- | --- | --- |
-| `xkiroApiKey` | Chat, agenti ed embedding (API compatibile OpenAI su `api.xkiro.com`). In alternativa la variabile d'ambiente `XKIRO_API_KEY` | Sì, per le risposte AI |
-| `activeModel` | Modello AI attivo (si cambia anche dal menu **AI MODEL**) | No |
-| `elevenLabsKey`, `hotlineVoiceId` | Voce sintetica ElevenLabs | No: senza chiave usa la voce locale |
-| `twilioAccountSid`, `twilioAuthToken`, `twilioPhoneNumber` | Hotline telefonica | No |
+**Pubblicare una versione.** Aggiorna `version` in `package.json`, poi crea il tag e pubblicalo. Il workflow [Installer](.github/workflows/release.yml) costruisce su GitHub i tre installer e li mette nella pagina Releases.
 
-La chiave xKiro si può inserire anche dall'interfaccia: viene salvata nello stesso file.
-
----
-
-## Indice
-
-1. [Architettura Generale](#1-architettura-generale)
-2. [Struttura del Progetto](#2-struttura-del-progetto)
-3. [Main Process (main.js) — Backend Node.js](#3-main-process)
-4. [Preload — Ponte IPC](#4-preload)
-5. [Pagine HTML — Le Interfacce](#5-pagine-html)
-6. [Moduli Renderer — Il Cuore dell'App](#6-moduli-renderer)
-7. [Flusso AI — Dalla domanda alla risposta](#7-flusso-ai)
-8. [Sistema Vocale](#8-sistema-vocale)
-9. [API Esterne](#9-api-esterne)
-10. [Novità v4.0.0](#10-novità-v400)
-11. [Dipendenze](#11-dipendenze)
-
----
-
-## 1. Architettura Generale
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    MAIN PROCESS (Node.js)                        │
-│  main.js                                                         │
-│  ┌───────────────────────────────────────────────────────────┐   │
-│  │ Servizi: Telemetry, File System, Terminal, Memoria,       │   │
-│  │ System Ops, RAG Pipeline, Agenti (calendar/todo/reminder), │   │
-│  │ STT Whisper, MCP Servers                                   │   │
-│  └───────────────────────────────────────────────────────────┘   │
-└──────────────────────────┬──────────────────────────────────────┘
-                           │ IPC (contextBridge)
-                           │
-┌──────────────────────────▼──────────────────────────────────────┐
-│                    RENDERER PROCESS (Chromium)                    │
-│                                                                   │
-│  ┌───────────────────────────────────────────────────────────┐   │
-│  │ Pagine: index.html  terminal.html  globe.html  knowledge.html         │   │
-│  │         news.html  face-training.html                           │   │
-│  └───────────────────────────────────────────────────────────┘   │
-│                                                                   │
-│  ┌───────────────────────────────────────────────────────────┐   │
-│  │ Moduli Renderer:                                            │   │
-│  │ shared.js  agents.js  cognitive.js  telemetry.js            │   │
-│  │ memory.js  system-ops.js  voice-control.js                  │   │
-│  │ commander.js  knowledge-base.js                            │   │
-│  └───────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────┘
+```bash
+git tag v4.1.0
+git push origin v4.1.0
 ```
 
-**Pattern di comunicazione:**
+### Come è fatta
 
-- **Richiesta/Risposta** (`ipcMain.handle` / `ipcRenderer.invoke`): per query e comandi che richiedono un risultato (listDirectory, kbSearch, systemOpenApp)
-- **Push in tempo reale** (`webContents.send` / `ipcRenderer.on`): telemetry (ogni 2s), eventi file system, output terminale
-- **Eventi DOM personalizzati**: `savia-response-complete` dispatcato da cognitive.js e ascoltato da voice-control.js e system-ops.js
+S.A.V.I.A è un'app [Electron](https://www.electronjs.org): il processo principale (Node.js) fa il lavoro sul sistema, l'interfaccia (HTML e JavaScript, senza framework) mostra il nucleo e gestisce voce e conversazione.
 
----
+| File | Ruolo |
+|---|---|
+| [`src/main/pc/index.js`](src/main/pc/index.js) | Controllo del computer: azioni comuni, indice delle app, ricerca file, conferme, registro |
+| [`src/main/pc/windows.js`](src/main/pc/windows.js) · [`mac.js`](src/main/pc/mac.js) · [`linux.js`](src/main/pc/linux.js) | Il lavoro vero su ogni sistema: PowerShell residente con funzioni native, AppleScript e Spotlight, strumenti del desktop Linux |
+| [`src/main/pc/risk.js`](src/main/pc/risk.js) | Quali comandi dell'AI partono subito e quali chiedono conferma |
+| [`src/intents.js`](src/intents.js) | Riconosce i comandi in italiano e li esegue senza AI |
+| [`src/cognitive.js`](src/cognitive.js) | Conversazione con l'AI, azioni durante la risposta, passaggio automatico al modello locale |
+| [`src/main/stt.js`](src/main/stt.js) · [`src/stt-local.js`](src/stt-local.js) | Riconoscimento vocale con Whisper in locale; rilevamento delle frasi dal microfono |
+| [`src/voice-control.js`](src/voice-control.js) | Parola di attivazione, ascolto continuo, interruzioni, risposte «sì / no» |
+| [`src/tts.js`](src/tts.js) | Voce di SAVIA (ElevenLabs, con le voci del sistema come riserva) |
+| [`src/main/quickbar.js`](src/main/quickbar.js) · [`src/quickbar.js`](src/quickbar.js) | Barra rapida e scorciatoie globali |
+| [`src/orb.js`](src/orb.js) · [`src/hud.js`](src/hud.js) | Il nucleo olografico e l'interfaccia attorno |
 
-## 2. Struttura del Progetto
+Le pagine Terminale, Editor, Mondo, Conoscenza e Notizie si aprono come finestre separate dalla barra a sinistra.
 
-```
-S.A.V.I.A/
-├── package.json              # Metadati progetto, entry point Electron
-├── main.js                   # Processo principale Electron (2236 righe)
-├── preload.js                # Ponte IPC contextBridge (187 righe)
-├── public/
-│   └── savia.png             # Icona dell'app
-│
-├── src/
-│   ├── index.html            # HUD principale — Chat + Editor
-│   ├── terminal.html         # Terminali PTY multi-tab con shell selezionabile
-│   ├── news.html             # News Feed Tech & AI (watchdog disattivato di default)
-│   ├── globe.html            # Mappa mondiale 3D con meteo
-│   ├── knowledge.html        # Knowledge Base RAG
-│   │
-│   ├── style.css             # Foglio di stile cyberpunk HUD (2700+ righe)
-│   │
-│   ├── shared.js             # Utility condivise tra tutte le pagine
-│   ├── agents.js             # Router multi-agente e definizioni
-│   ├── cognitive.js          # Ponte AI multi-provider + chat + TTS + STAND BY
-│   ├── telemetry.js          # Monitoraggio sistema in tempo reale
-│   ├── memory.js             # Memoria contestuale personale
-│   ├── system-ops.js         # Esecuzione comandi di sistema
-│   ├── voice-control.js      # Wake word e speech-to-text
-│   ├── commander.js          # Terminali PTY multi-tab
-│   ├── knowledge-base.js     # Interfaccia RAG
-│   ├── globe.js              # Visualizzazione 3D Terra
-│   ├── mcp-servers.js        # Servizio MCP (main process) — client SDK
-│   └── news.js               # Feed notizie + watchdog Tech/AI (condiviso index/news)
-```
+## Stato del progetto
 
----
+S.A.V.I.A è un progetto personale in sviluppo attivo, pensato per l'italiano. La versione per Windows è quella provata a fondo; quelle per macOS e Linux sono nuove: se qualcosa non va, apri una issue.
 
-## 3. Main Process
-
-**File:** `main.js`
-
-Il processo principale Electron. Crea la finestra, gestisce i servizi di sistema e tutti gli handler IPC.
-
-### Servizi esposti
-
-| Servizio | Canali IPC | Descrizione |
-|----------|-----------|-------------|
-| **Finestra** | `window-minimize`, `window-maximize`, `window-close` | Gestione finestra frameless |
-| **Telemetry** | `telemetry-update` (push) | Ogni 2 secondi: CPU%, RAM, frequenza, carico, uptime |
-| **File Indexing** | `fs-index-start/stop/status`, `fs-event` (push) | Scansione ricorsiva directory + fs.watch |
-| **File Explorer** | `list-directory`, `delete-item`, `rename-item`, `select-directory-dialog`, `get-home-dir`, `open-in-explorer`, `get-drives` | CRUD file system |
-| **Terminale** | `terminal-pty-create`, `terminal-pty-write`, `terminal-pty-resize`, `terminal-pty-kill`, `terminal-pty-cwd`, `terminal-shells`, `terminal-env-check`, `terminal-pty-data` (push) | PTY reale con shell selezionabile (CMD/PowerShell/pwsh/Git Bash/WSL o bash/zsh), PATH arricchito per node/npm, quick-install CLI da palette |
-| **Memoria** | `memory-load`, `memory-save`, `memory-scan-projects`, `memory-add-conversation`, `memory-daily-summary` | Persistenza JSON in `savia-memory.json` |
-| **System Ops** | `system-open-app`, `system-close-app`, `system-move-file`, `system-search-files`, `system-screenshot`, `system-volume`, `system-brightness`, `system-list-processes` | Controllo completo del computer |
-| **Telemetry Estesa** | `get-extended-telemetry`, `get-process-list` | GPU, rete, dischi, processi (PowerShell WMI) |
-| **Agenti** | `agent-tool` | CRUD calendario, todo, reminder (JSON) |
-| **RAG** | `kb-index-file`, `kb-index-directory`, `kb-search`, `kb-list`, `kb-delete`, `kb-status` | Pipeline RAG completa |
-| **MCP Servers** | `mcp-status`, `mcp-save`, `mcp-remove`, `mcp-start`, `mcp-stop`, `mcp-list-tools`, `mcp-call-tool`, `mcp-event` (push) | Client MCP (stdio/SSE/HTTP) → tool esposti all'agente AI |
-
-### Servizio MCP (Model Context Protocol)
-
-`src/mcp-servers.js` è un servizio del main process costruito sull'SDK ufficiale `@modelcontextprotocol/sdk`. Gestisce la connessione a qualunque server MCP e ne espone i tool all'intero sistema:
-
-- **Trasporti supportati**: `stdio` (processo locale: `npx`, `node`, `python`...), `sse` (Server-Sent Events) e `streamable-http`.
-- **Discovery tool**: ogni server connesso espone la sua lista `tools/list`; i tool confluiscono in una lista piatta disponibile all'agente cognitivo (`listTools`).
-- **Chiamata tool**: `callTool` inoltra la richiesta al server e converte la risposta (testo, immagini, risorse) in testo leggibile per l'AI.
-- **Eventi**: `status` e `tools` vengono inoltrati a tutta la UI via `mcp-event` (push) — la cache `window.MCP_TOOL_DOCS` in `cognitive.js` si aggiorna live.
-- **Config + autostart**: l'elenco server vive in `savia-config.json` (`mcpServers`); all'avvio di S.A.V.I.A vengono connessi automaticamente i server con `enabled: true`.
-- **Agent tool**: l'AI può chiamare qualunque tool MCP con `[TOOL] mcp:<serverId> <toolName> <json>` (vedi `parseAgentTools`).
-- **UI**: i server si configurano in `savia-config.json` (chiave `mcpServers`); i tool MCP restano utilizzabili dall'agente AI con `[TOOL] mcp:...`.
-
-### Pipeline RAG (Knowledge Base)
-
-```
-File (txt/md/pdf/docx/code)
-    │
-    ▼
-Estrazione testo (per tipo file)
-    │
-    ▼
-Chunking (1500 caratteri, 200 overlap)
-    │
-    ▼
-Embedding via xKiro (`/v1/embeddings`) con fallback hash offline (nessun server locale richiesto)
-    │
-    ▼
-Salvataggio in knowledge-base.json
-    │
-    ▼
-Ricerca: query → embedding → cosine similarity → risultati ordinati
-```
-
----
-
-## 4. Preload
-
-**File:** `preload.js`
-
-Usa `contextBridge.exposeInMainWorld` per esporre `window.electronAPI` al renderer. Ogni metodo IPC è esposto come funzione asincrona, mantenendo l'isolamento del contesto (`contextIsolation: true`, `nodeIntegration: false`).
-
----
-
-## 5. Pagine HTML
-
-### `index.html` — HUD Principale
-
-Layout a 3 pannelli:
-- **Sinistra:** Navigazione moduli, link progetti, indicatori servizi
-- **Centro:** Animazione reattore SVG + Terminale Cognitivo (chat)
-- **Destra:** telemetria live, memoria progetti, log eventi
-
-**Scripts caricati:**
-```
-shared.js → agents.js → cognitive.js → telemetry.js → memory.js
-→ system-ops.js → voice-control.js → knowledge-base.js
-```
-
-**Viste:**
-- `Chat` (default) — chat con AI
-- `Editor` — editor codice integrato
-
-### `terminal.html` — Command Center
-
-- **Centro:** terminali PTY multi-tab con shell selezionabile + installazione rapida CLI
-- **Destra:** stato shell/npm + log ticker
-
-### `news.html` — News Feed Tech & AI
-
-- Feed unificato da **Hacker News** (Algolia), **DEV Community** e **Google News IT** (via proxy allorigins) — senza API key
-- Categorie **TUTTE / AI / TECH** (classificazione automatica del titolo), ricerca, selezione sorgenti
-- **Watchdog S.A.V.I.A**: nella finestra principale controlla le sorgenti ogni N minuti (configurabile); quando trova notizie nuove avvisa con notifica di sistema + toast + voce e logga le segnalazioni
-- Dedup tramite cursor in localStorage: le notizie già viste non vengono ripetute
-- Salvataggio locale "per dopo" delle notizie
-- Comandi vocali/testo dall'index: `apri le notizie`, `ultime notizie`, `vai alle notizie`…
-
-### `globe.html` — Mappa Mondiale 3D
-
-- Three.js: Terra texturizzata con atmosfera, nuvole, stelle
-- 15 città mondiali con orario locale e meteo (Open-Meteo API)
-- Gesture: mano ruota globo, pinch zoom, puntamento seleziona città
-
-### `knowledge.html` — Knowledge Base
-
-- Lista documenti indicizzati con eliminazione
-- Ricerca semantica con punteggio di similarità (cosine similarity)
-
-- **UI**: i tool MCP restano utilizzabili dall'agente AI con `[TOOL] mcp:...` (i server si configurano in `savia-config.json` → `mcpServers`).
-
----
-
-## 6. Moduli Renderer
-
-### `shared.js` — Utility Condivise
-
-Caricato da ogni pagina HTML. Gestisce:
-- Stato globale: `soundEnabled`, `overclockEnabled`, `scanlinesEnabled`, `aiOnline`
-- `updateClock()` — aggiorna orologio HUD ogni secondo
-- `addTickerEvent(prefix, msg)` — eventi nel ticker e log modale
-- `setServiceStatus(el, status)` — indicatori stato servizi
-- `initSystemInfo()` — rileva hostname, OS, CPU, RAM all'avvio
-- Log modale con filtri
-
-### `agents.js` — Router Multi-Agente
-
-Definisce 4 agenti specializzati + routing automatico.
-
-| Agente | Colore | Keywords | Competenze |
-|--------|--------|----------|------------|
-| **TECNICO** | `#00ff88` | codice, programma, debug, bug, errore, git, npm | Programmazione, debug, analisi codice |
-| **RICERCATORE** | `#9d4edd` | cerca, ricerca, web, notizie, meteo, wikipedia | Ricerca web, sintesi documenti |
-| **ORGANIZZATORE** | `#ffb703` | calendario, agenda, todo, task, promemoria | Gestione tempo e attività |
-| **CREATIVO** | `#ff2a5f` | crea, disegna, immagine, design, brainstorming | Design, immagini, idee |
-
-**Routing (routeQuery):**
-```
-1. Override manuale dell'utente → usa quello
-2. Keyword matching (≥2 match) → agente selezionato
-3. LLM classifier (llama3) → classifica la richiesta
-```
-
-**Tools eseguibili dall'AI:**
-- `[TOOL] websearch:query` — cerca su DuckDuckGo
-- `[TOOL] webfetch:url` — legge contenuto pagina
-- `[TOOL] kbsearch:query` — cerca nella knowledge base
-- `[TOOL] calendar:list|add|...` — gestione calendario
-- `[TOOL] todo:list|add|done` — gestione task
-- `[TOOL] reminder:set|...` — promemoria
-- `[TOOL] imagine:descrizione` — genera prompt immagini
-- `[TOOL] mcp:<serverId> <toolName> {json}` — chiama un tool di un server MCP connesso (server/args autodiscovery)
-
-### `cognitive.js` — Ponte AI (brain multi-provider)
-
-Il modulo centrale. Si connette a xKiro (OpenAI-compatible), gestisce chat streaming, input vocale, comandi azione e TTS.
-
-**Flusso chat (submit del form):**
-
-```
-Input utente
-    │
-    ▼
-detectAndExecuteAction() ─── se comando diretto → esegue azione UI
-    │ (non è un comando azione)
-    ▼
-routeQuery() → seleziona agente
-    │
-    ▼
-POST /api/chat (llama3) → stream risposta
-    │
-    ▼
-Parsing risposta:
-    ├── [TOOL ...] → executeAgentTool()
-    ├── [ACTION:...] → executeAction() (click UI)
-    └── [CMD ...] → processSystemCommands()
-    │
-    ▼
-Pulisce tag [TOOL]/[ACTION] dal testo
-    │
-    ▼
-Auto-speak (ElevenLabs TTS) + log conversazione in memoria
-```
-
-**Action Mappings:** L'AI può eseguire azioni UI scrivendo `[ACTION:nome]` nella risposta. Oltre 30 azioni mappate: navigazione pagine, toggle modalità, comandi terminale, controllo globe/particelle.
-
-**STAND BY (pausa/ripresa):** mentre una risposta viene generata o letta ad alta voce, S.A.V.I.A può essere messa in pausa e ripresa **esattamente dal punto in cui era rimasta**:
-- Comandi rapidi: **"mettiti in pausa" / "pausa" / "standby"** e **"ricomincia" / "riprendi" / "riparti"** — intercettati come fast-path *prima* di `stopSpeaking()`, per non cancellare la sintesi in corso.
-- **TTS in corso** → pausa/ripresa nativa (`synth.pause()/resume()` su Web Speech, `audio.pause()/play()` su ElevenLabs): la voce riprende dalla parola esatta.
-- **Stream AI in corso** → il loop di generazione si blocca su un gate (`waitIfStandby`) e riprende dal token successivo; `streamActive` viene azzerato nei `catch` e da `resetStandby()` quando arriva una nuova query.
-- **UI**: pulsante `STAND BY (PAUSA)` ⇄ `RIPRENDI (RICOMINCIA)` nel pannello VOICE INTERFACE, indicatore gold su `agent-status-text`/`agent-dot`, ticker + notifica.
-- **API**: `window.saviaStandbyPause()` / `window.saviaStandbyResume()`.
-- Stato vocale: il consumo di un comando standby emette `savia-standby-command`, che ripristina il riconoscimento vocale (evita di restare bloccati in `PROCESSING`).
-
-### `telemetry.js` — Monitoraggio Sistema
-
-Riceve push ogni 2 secondi dal main process e aggiorna:
-- Barra CPU (fill + percentuale)
-- Barra RAM (fill + percentuale)
-- Frequenza CPU
-- Temperatura (stimata dal carico)
-- Stato servizi (online/offline)
-
-### `memory.js` — Memoria Contestuale
-
-Persiste in `savia-memory.json`:
-- **Conversazioni:** ultime 50, con riassunto
-- **Progetti:** scansione automatica da `~/Documents/Progetti`
-- **Obiettivi:** short-term e long-term (solo dati)
-- **Persone:** contatti con contesto e ultimo contatto
-- **Riassunti giornalieri:** ultimi 30
-
-Il contesto viene iniettato nel prompt di sistema dell'AI via `buildMemoryContext()`:
-progetti attivi, persone chiave, attività odierna.
-
-### `system-ops.js` — Operazioni di Sistema
-
-Esegue comandi reali sul computer. L'AI può usare `[CMD]`:
-- `[CMD] open:chrome/vscode/spotify/...` — apre applicazioni
-- `[CMD] close:nome_processo` — chiude processi
-- `[CMD] search:query` — cerca file
-- `[CMD] screenshot` — cattura schermo
-- `[CMD] volume:su/giù/mute`
-- `[CMD] brightness:70`
-
-Include scenari predefiniti: `python-dev`, `web-dev`, `node-dev`, `work`, `gaming`, `cleanup`
-
-### `voice-control.js` — Controllo Vocale
-
-Macchina a stati:
-
-```
-IDLE → WAKE_LISTEN → "Hey SAVIA" → WAKE_HEARD
-    └── se già ho comando → PROCESSING
-    └── altrimenti → CAPTURING (ascolta comando) → PROCESSING
-                                              → AI risponde → SPEAKING (TTS)
-                                                              → se modalità continua → CAPTURING
-                                                              → altrimenti → WAKE_LISTEN
-```
-
-- Wake word: "hey savia", "ehi savia", "savia", "s.a.v.i.a."
-- Riconoscimento: Web Speech API, italiano (`it-IT`)
-- Heartbeat ogni 5s che riavvia il recognizer se morto silenziosamente
-- Modalità continua: dopo la risposta, riascolta subito senza wake word
-
-### `commander.js` — Terminali PTY
-
-**Terminali multi-tab + split:**
-- Shell selezionabile, PATH arricchito per node/npm, installazione rapida CLI
-- Controllo vocale integrato, palette comandi
-
-**Terminale Emulatore:**
-- Shell reale via IPC (cmd.exe/bash)
-- Output stdout/stderr in tempo reale
-- Cronologia comandi (freccia su/giù)
-- `cd` sincronizzato con file explorer
-- Clear output, kill processo
-
-### `knowledge-base.js` — Interfaccia RAG
-
-- `kbRefreshStatus()` — conteggio documenti/chunk
-- `kbIndexDirectory()` — indicizzazione directory
-- `kbSearchInput(query)` — ricerca semantica con debounce 400ms
-- Risultati con punteggio di similarità
-
-### `globe.js` — Terra 3D
-
-- Three.js: Earth texture + atmosphere glow + clouds + 2000 stelle
-- 15 città con marker cliccabili, orario locale, meteo (Open-Meteo)
-- Camera zoom animata su città selezionata
-- MediaPipe: mano ruota globo, pinch zoom, puntamento seleziona città
-
----
-
-## 7. Flusso AI
-
-*Nota: prima ancora del routing, i comandi STAND BY (`pausa`/`ricomincia`) vengono intercettati come fast-path nel submit handler — gestiti in modo sincrono, senza passare dall'AI né fermare la sintesi in corso.*
-
-```
-          ┌───────────────┐
-          │  Input utente  │  (testo o voce)
-          └───────┬───────┘
-                  │
-          ┌───────▼───────┐
-          │   È un'azione  │─── Sì → Esegui azione UI
-          │   diretta?     │      (es. "apri terminale")
-          └───────┬───────┘
-                  │ No
-                  │
-          ┌───────▼───────┐
-          │ Classifica con │─── Keyword match ≥ 2
-          │  keywords      │      → seleziona agente
-          └───────┬───────┘
-                  │ Low confidence
-                  │
-          ┌───────▼───────┐
-          │ Classifica con │─── llama3 classifica
-          │  LLM           │      in 5 categorie
-          └───────┬───────┘
-                  │
-          ┌───────▼───────┐
-          │ Costruisci     │─── Prompt = agente + contesto
-          │ system prompt  │      + comandi disponibili
-          └───────┬───────┘
-                  │
-          ┌───────▼───────┐
-          │  Chat con      │─── POST /api/chat → llama3
-          │  AI Provider   │      Stream risposta JSON
-          └───────┬───────┘
-                  │
-          ┌───────▼───────┐
-          │  Esegui tools  │─── websearch, webfetch,
-          │  e azioni      │      kbsearch, calendar,
-          │                │      todo, [ACTION], [CMD]
-          └───────┬───────┘
-                  │
-          ┌───────▼───────┐
-          │  Pulisci tag   │─── Rimuove [TOOL] e
-          │  e mostra      │      [ACTION] dal testo
-          └───────┬───────┘
-                  │
-          ┌───────▼───────┐
-          │  TTS + Memoria │─── ElevenLabs (se attivo)
-          │                │      + salva conversazione
-          └───────────────┘
-```
-
----
-
-## 8. Sistema Vocale
-
-```
-Wake Word: "Hey SAVIA" / "Ehi SAVIA" / "SAVIA"
-
-Stati: IDLE → WAKE_LISTEN → WAKE_HEARD → CAPTURING
-       → PROCESSING → SPEAKING → IDLE o WAKE_LISTEN
-
-- Riconoscitore continuo con heartbeat (riavvio ogni 5s)
-- Se il wake word contiene già il comando, salta CAPTURING
-- Modalità continua: dopo TTS, riascolta immediatamente
-- TTS: ElevenLabs multilingua, voce persistente in localStorage
-- Engine STT a cascata: Web Speech API (cloud) → Whisper locale automatico
-  (su protocollo savia:// lo Speech cloud non risponde: si passa subito al locale)
-- Click sul microfono in chat = push-to-talk (parla subito, senza wake word)
-- Diagnostica in console: `await window.saviaVoiceDiag()` · test: `window.saviaVoiceTest()`
-- Pagine secondarie: ascolto leggero (page-voice.js) + Whisper locale, comandi
-  inoltrati alla chat di index.html via IPC; nel terminale "esegui <cmd>" corre
-  nel pane attivo
-- Un comando STAND BY consumato emette `savia-standby-command`, che riporta lo stato vocale a IDLE e riavvia l'ascolto (wake o continuo) senza rimanere bloccati in PROCESSING
-- **Power-on vocale**: quando la finestra è nascosta nella tray, chiamarla ("Hey SAVIA") la riapre e la porta in primo piano via IPC `window-reveal`; `backgroundThrottling: false` mantiene l'ascolto attivo anche a finestra nascosta
-- **STT locale (fallback Whisper)**: se lo Speech API cloud va in "retry" di rete (3 errori consecutivi) o non è disponibile, S.A.V.I.A passa automaticamente alla trascrizione locale (`src/stt-local.js`: mic + VAD → IPC → Whisper `Xenova/whisper-tiny` via transformers.js nel main process) — nessuna dipendenza dal cloud, riusa il pipeline STT della hotline (`call-server.transcribe`)
-```
-
----
-
-## 9. API Esterne
-
-| Servizio | Endpoint | Utilizzo | Modulo |
-|----------|----------|----------|--------|
-| **xKiro** | `api.xkiro.com/v1/models` | Health check + lista modelli | cognitive.js |
-| **xKiro** | `api.xkiro.com/v1/chat/completions` | Chat completion (stream) | cognitive.js, commander.js, call-server.js |
-| **xKiro** | `api.xkiro.com/v1/embeddings` | Embedding testi (con fallback offline) | main.js (RAG) |
-| **ElevenLabs** | `api.elevenlabs.io/v1/text-to-speech/{voice}` | Text-to-speech | cognitive.js |
-| **DuckDuckGo** | `api.duckduckgo.com` | Instant answer search | agents.js |
-| **Open-Meteo** | `api.open-meteo.com/v1/forecast` | Meteo città | globe.js |
-| **MediaPipe** | CDN `@mediapipe/hands` | Riconoscimento mani | globe.js |
-| **Three.js** | `src/lib/three.min.js` (locale) | Grafica 3D | orb.js, globe.js |
-
----
-
-## 10. Novità v4.0.0
-
-- **Boot sequence JARVIS**: overlay di accensione con log di sistema scorrevoli, reattore animato e suono sintetizzato (WebAudio, nessuna risorsa esterna).
-- **Tray icon + hotkey globale**: S.A.V.I.A. vive nella system tray; `Ctrl+Alt+S` la mostra/nasconde da qualsiasi applicazione. Il pulsante di chiusura minimizza in tray invece di uscire.
-- **Avvio con Windows (tray)**: voce "Avvia con Windows" nel menu della tray (persistita in registro). All'avvio di Windows S.A.V.I.A parte direttamente in background (flag `--savia-hidden`, nessuna finestra all'apertura di sessione) con ascolto vocale e watchdog attivi: basta chiamarla con "Hey SAVIA" o usare `Ctrl+Alt+S`.
-- **Scheduler promemoria/calendario**: promemoria ed eventi salvati ora scattano davvero — notifica nativa Windows + toast in-app all'orario stabilito, anche a finestra nascosta.
-- **Controllo media**: `[CMD] media:play/pausa/next/prev/stop` per il controllo riproduzione (VK codes).
-- **Screenshot reale**: `[CMD] screenshot` cattura lo schermo e salva in `Pictures/SAVIA` (desktopCapturer).
-- **Volume reale (CoreAudio)**: get/set volume tramite P/Invoke PowerShell (Add-Type), niente più hack SendKeys.
-- **Batteria in telemetria**: Power Cell gauge nella sidebar con percentuale/stato di carica (Win32_Battery).
-- **Modello AI selezionabile**: menu `AI MODEL` popolato da `/api/tags` — scegli il modello AI attivo (persistito in config).
-- **Config file**: `savia-config.json` (userData) per chiavi API e impostazioni — la chiave ElevenLabs non è più hardcoded nel codice.
-- **Saluto contestuale**: benvenuto JARVIS basato sull'ora del giorno (buongiorno/pomeriggio/sera) con fallback vocale locale.
-- Eventi e promemoria si gestiscono via chat/voce (agente ORGANIZZATORE) e scattano via scheduler con notifica.
-- **MCP Servers (Connect Any App)**: connessione a qualunque app/agent tramite Model Context Protocol (stdio / SSE / HTTP) con l'SDK ufficiale. Pagina `mcp.html` per gestire i server e testare i tool; i tool MCP diventano utilizzabili dall'agente AI con `[TOOL] mcp:...` e dai comandi vocali.
-- **STAND BY**: pausa/ripresa dell'azione in corso (generazione streaming + TTS) esattamente dal punto in cui era rimasta — via chat ("pausa"/"ricomincia"), pulsante HUD o API `saviaStandbyPause/Resume`.
-
-## 11. Dipendenze
-
-Dipendenza principale in dev: `electron ^31.0.0`. Dipendenze runtime (pure JavaScript/node):
-- `@modelcontextprotocol/sdk` — client MCP (stdio/SSE/streamable-http) per il servizio `mcp-servers.js`
-- `@huggingface/transformers` + `onnxruntime-node` — STT locale (Whisper) per la Hotline
-- `ws` — WebSocket server per la Hotline (Twilio media stream)
-- `@vladmandic/face-api` — riconoscimento facciale (login/faccia)
-
-Le librerie di rendering (Three.js, MediaPipe, Font Awesome, Monaco) sono caricate via CDN dalle pagine HTML.
-
-## Licenza
-
-Rilasciato sotto licenza **MIT**. Vedi [LICENSE](LICENSE).
+Rilasciato sotto licenza **MIT**: vedi [LICENSE](LICENSE).

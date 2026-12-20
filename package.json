@@ -1,21 +1,33 @@
 {
   "name": "savia",
-  "version": "4.0.0",
-  "description": "S.A.V.I.A — Cognitive HUD & AI Assistant with xKiro AI, calendar, news, knowledge base, and multi-agent routing",
+  "version": "4.1.0",
+  "description": "S.A.V.I.A — assistente vocale per Windows che automatizza la tua vita con la voce: controlla il PC, apre e chiude programmi, gestisce musica, file e finestre e risponde con un'AI che agisce davvero. Riconoscimento vocale locale (Whisper).",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win -c.npmRebuild=false",
+    "dist:mac": "electron-builder --mac -c.npmRebuild=false",
+    "dist:linux": "electron-builder --linux"
   },
   "keywords": [
-    "electron",
-    "hud",
+    "assistente-vocale",
+    "voice-assistant",
+    "automazione",
+    "automation",
+    "windows",
     "jarvis",
-    "ai"
+    "electron",
+    "whisper",
+    "speech-to-text",
+    "ai",
+    "italiano"
   ],
   "author": "Antigravity",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^31.0.0"
+    "electron": "^31.0.0",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
@@ -30,5 +42,122 @@
     "onnxruntime-node": "^1.27.0",
     "pdf-parse": "^2.4.5",
     "ws": "^8.18.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gabrieleforestieri0912-lab/S.A.V.I.A.git"
+  },
+  "productName": "SAVIA",
+  "homepage": "https://github.com/gabrieleforestieri0912-lab/S.A.V.I.A",
+  "build": {
+    "appId": "com.savia.assistant",
+    "productName": "SAVIA",
+    "copyright": "S.A.V.I.A",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "artifactName": "SAVIA-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "src/**/*",
+      "public/**/*",
+      "!node_modules/onnxruntime-node/**",
+      "!**/*.{md,map,ts}",
+      "!**/{test,tests,__tests__,docs,example,examples}/**"
+    ],
+    "asarUnpack": [
+      "**/node_modules/onnxruntime-node/**",
+      "**/node_modules/onnxruntime-common/**",
+      "node_modules/@huggingface/transformers/**",
+      "node_modules/node-pty/**",
+      "**/node_modules/sharp/**",
+      "**/node_modules/@img/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "public/savia.png",
+      "files": [
+        "!**/onnxruntime-node/bin/napi-v*/{darwin,linux}/**",
+        "!node_modules/node-pty/prebuilds/{darwin-*,linux-*}/**",
+        "!**/onnxruntime-node/bin/napi-v*/win32/arm64/**",
+        "!node_modules/node-pty/prebuilds/win32-arm64/**"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SAVIA",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "public/savia.png",
+      "category": "public.app-category.productivity",
+      "identity": null,
+      "hardenedRuntime": false,
+      "files": [
+        "!**/onnxruntime-node/bin/napi-v*/{win32,linux}/**",
+        "!node_modules/node-pty/prebuilds/{win32-*,linux-*}/**"
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "SAVIA ascolta la tua voce per eseguire i comandi («Savia, apri…»). Il riconoscimento avviene sul tuo Mac.",
+        "NSCameraUsageDescription": "SAVIA usa la fotocamera solo per l'accesso con il riconoscimento del volto, se lo attivi.",
+        "NSAppleEventsUsageDescription": "SAVIA controlla le altre app quando glielo chiedi (aprire, chiudere, musica, volume)."
+      }
+    },
+    "dmg": {
+      "title": "SAVIA ${version}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "public/savia.png",
+      "category": "Utility",
+      "synopsis": "Assistente vocale che automatizza la tua vita con la voce",
+      "files": [
+        "!**/onnxruntime-node/bin/napi-v*/{win32,darwin}/**",
+        "!node_modules/node-pty/prebuilds/{win32-*,darwin-*}/**"
+      ]
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "gabrieleforestieri0912-lab",
+        "repo": "S.A.V.I.A",
+        "releaseType": "release"
+      }
+    ]
   }
 }

@@ -6,7 +6,7 @@
 //          terminal,fs-index,explorer,agent-tools,reminders,agent-store}
 // ============================================================
 
-const { app, BrowserWindow, ipcMain, protocol, Tray, Menu, globalShortcut, nativeImage, session } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, Tray, Menu, globalShortcut, nativeImage, session, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -23,6 +23,10 @@ const explorer = require('./src/main/explorer');
 const agentTools = require('./src/main/agent-tools');
 const reminders = require('./src/main/reminders');
 const agentStore = require('./src/main/agent-store');
+const stt = require('./src/main/stt');
+const aiProvider = require('./src/main/ai-provider');
+const pc = require('./src/main/pc');
+const quickbar = require('./src/main/quickbar');
 
 let mainWindow;
 let isQuitting = false;
@@ -49,7 +53,11 @@ function saveConfig(patch) {
 }
 
 ipcMain.handle('config-get', () => loadConfig());
-ipcMain.handle('config-set', (event, patch) => saveConfig(patch || {}));
+ipcMain.handle('config-set', (event, patch) => {
+  const next = saveConfig(patch || {});
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'sttModel')) stt.setConfig({ model: next.sttModel });
+  return next;
+});
 
 // ============================================================
 // TOOL WINDOWS — ogni strumento vive in una propria finestra,
@@ -79,8 +87,14 @@ const hotlineCacheDir = path.join(app.getPath('userData'), 'hf-cache');
 
 callServer.setConfig({
   port: (loadConfig().hotlinePort) || 8090,
-  sttCacheDir: hotlineCacheDir,
-  sttModel: loadConfig().hotlineSttModel || 'Xenova/whisper-tiny'
+  sttCacheDir: hotlineCacheDir
+});
+
+// Motore Whisper condiviso (voce in app + hotline)
+stt.setConfig({ cacheDir: hotlineCacheDir, model: loadConfig().sttModel });
+stt.setEventSink((payload) => {
+  sendToAll('stt-event', payload);
+  sendToAll('call-event', { type: 'stt', payload });
 });
 callServer.setEventSink((type, payload) => {
   sendToAll('call-event', { type, payload });
@@ -88,17 +102,17 @@ callServer.setEventSink((type, payload) => {
 
 function hotlineApplyConfig() {
   const cfg = loadConfig();
+  const ai = aiProvider.resolve(cfg);
   callServer.setConfig({
     port: cfg.hotlinePort || 8090,
-    sttModel: cfg.hotlineSttModel || 'Xenova/whisper-tiny',
     elevenLabsKey: cfg.elevenLabsKey || '',
     elevenLabsVoiceId: cfg.hotlineVoiceId || '',
     twilioAccountSid: cfg.twilioAccountSid || '',
     twilioAuthToken: cfg.twilioAuthToken || '',
     twilioPhoneNumber: cfg.twilioPhoneNumber || '',
-    brainBaseUrl: 'https://api.xkiro.com/v1',
-    brainApiKey: cfg.xkiroApiKey || cfg.openrouterApiKey || process.env.XKIRO_API_KEY || '',
-    brainModel: cfg.activeModel || 'qwen/qwen3.7-max:free'
+    brainBaseUrl: ai.baseUrl,
+    brainApiKey: ai.apiKey,
+    brainModel: ai.model
   });
 }
 
@@ -127,36 +141,37 @@ ipcMain.handle('call-hotline-config', (event, patch) => {
 });
 
 ipcMain.handle('call-hotline-brain', (event, brain) => {
-  const cfg = loadConfig();
+  const ai = aiProvider.resolve(loadConfig());
   callServer.setConfig({
-    brainBaseUrl: 'https://api.xkiro.com/v1',
-    brainApiKey: cfg.xkiroApiKey || cfg.openrouterApiKey || process.env.XKIRO_API_KEY || '',
-    brainModel: (brain && brain.model) || cfg.activeModel || 'qwen/qwen3.7-max:free',
+    brainBaseUrl: ai.baseUrl,
+    brainApiKey: ai.apiKey,
+    brainModel: (brain && brain.model) || ai.model,
     brainSystemPrompt: (brain && brain.systemPrompt) || null
   });
   return callServer.status();
 });
 
 ipcMain.handle('call-hotline-stt', async (event, model) => {
-  if (model) callServer.setConfig({ sttModel: model });
+  if (model) stt.setConfig({ model });
   const r = await callServer.ensureSTT();
   return { ok: r.ok, ...callServer.status() };
 });
 
 // ============================================================
-// STT LOCALE (Whisper via transformers.js) — fallback vocale
+// STT LOCALE (Whisper via transformers.js) — motore vocale unico
 // ============================================================
 ipcMain.handle('stt-load', async () => {
-  const r = await callServer.ensureSTT();
-  return { ok: r.ok, ready: callServer.status().sttReady, error: r.error };
+  const r = await stt.ensure();
+  return { ok: r.ok, ready: stt.status().ready, model: stt.status().model, error: r.error };
 });
+
+ipcMain.handle('stt-status', () => stt.status());
 
 ipcMain.handle('stt-transcribe', async (event, pcm16) => {
   try {
-    const text = await callServer.transcribe(pcm16);
-    return { ok: true, text };
+    return await stt.transcribe(pcm16);
   } catch (e) {
-    return { ok: false, error: (e && e.message) || String(e) };
+    return { ok: false, text: '', error: (e && e.message) || String(e) };
   }
 });
 
@@ -266,7 +281,7 @@ function createWindow() {
     if (!hiddenStart) mainWindow.show();
     telemetry.startRealTelemetry();
     if (hiddenStart) {
-      notify.sendWinToast('S.A.V.I.A', 'S.A.V.I.A è in ascolto nella tray — chiamala "Hey SAVIA" o premi Ctrl+Alt+S.', 'normal');
+      notify.sendWinToast('S.A.V.I.A', 'S.A.V.I.A è in ascolto nella tray — chiamala "Hey SAVIA" o premi ' + SUMMON_KEYS + '.', 'normal');
     }
   });
 
@@ -276,7 +291,7 @@ function createWindow() {
       mainWindow.hide();
       if (!trayHintShown) {
         trayHintShown = true;
-        notify.sendWinToast('S.A.V.I.A', 'Minimizzata nella tray — premi Ctrl+Alt+S o chiamala "Hey SAVIA" per riaprire.', 'normal');
+        notify.sendWinToast('S.A.V.I.A', 'Minimizzata nella tray — premi ' + SUMMON_KEYS + ' o chiamala "Hey SAVIA" per riaprire.', 'normal');
       }
     }
   });
@@ -438,25 +453,47 @@ function toggleMainWindow() {
 const TRAY_ICON_FALLBACK =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAQElEQVR4nGNgGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFAABJLAH+H/7yxQAAAABJRU5ErkJggg==';
 
+// Avvio con il sistema: Windows e macOS hanno l'API di Electron; su Linux
+// si usa un file .desktop in ~/.config/autostart (standard freedesktop).
+const LINUX_AUTOSTART = path.join(require('os').homedir(), '.config', 'autostart', 'savia.desktop');
+
+function autoStartEnabled() {
+  if (process.platform === 'linux') return fs.existsSync(LINUX_AUTOSTART);
+  return app.getLoginItemSettings().openAtLogin;
+}
+
+function setAutoStart(on) {
+  if (process.platform !== 'linux') {
+    app.setLoginItemSettings({ openAtLogin: on, args: ['--savia-hidden'] });
+    return;
+  }
+  if (!on) { try { fs.unlinkSync(LINUX_AUTOSTART); } catch (e) { /* ignore */ } return; }
+  const exe = process.env.APPIMAGE || process.execPath;
+  fs.mkdirSync(path.dirname(LINUX_AUTOSTART), { recursive: true });
+  fs.writeFileSync(LINUX_AUTOSTART, [
+    '[Desktop Entry]', 'Type=Application', 'Name=SAVIA',
+    'Exec="' + exe + '"' + (app.isPackaged ? '' : ' "' + app.getAppPath() + '"') + ' --savia-hidden',
+    'X-GNOME-Autostart-enabled=true', ''
+  ].join('\n'));
+}
+
+const AUTOSTART_LABEL = process.platform === 'win32' ? 'Avvia con Windows' : process.platform === 'darwin' ? 'Avvia al login' : 'Avvia con il sistema';
+
 function toggleAutoStart() {
-  const current = app.getLoginItemSettings();
-  const next = !current.openAtLogin;
-  app.setLoginItemSettings({
-    openAtLogin: next,
-    args: ['--savia-hidden']
-  });
+  const next = !autoStartEnabled();
+  try { setAutoStart(next); } catch (e) { /* ignore */ }
   if (tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
   notify.sendWinToast('S.A.V.I.A', next
-    ? 'Avvio con Windows ATTIVO: S.A.V.I.A partirà in background nella tray.'
-    : 'Avvio con Windows disattivato.', 'normal');
+    ? AUTOSTART_LABEL + ': attivo. S.A.V.I.A partirà in background nella tray.'
+    : AUTOSTART_LABEL + ': disattivato.', 'normal');
 }
 
 function buildTrayMenu() {
-  const autoStartOn = app.getLoginItemSettings().openAtLogin;
+  const autoStartOn = autoStartEnabled();
   return Menu.buildFromTemplate([
     { label: 'Mostra / Nascondi S.A.V.I.A', click: toggleMainWindow },
     { type: 'separator' },
-    { label: 'Avvia con Windows', type: 'checkbox', checked: autoStartOn, click: toggleAutoStart },
+    { label: AUTOSTART_LABEL, type: 'checkbox', checked: autoStartOn, click: toggleAutoStart },
     { type: 'separator' },
     { label: 'Esci', click: () => { isQuitting = true; app.quit(); } }
   ]);
@@ -501,7 +538,18 @@ function saveAllOnQuit() {
   try { agentStore.persist(); } catch (e) { /* ignore */ }
 }
 
+// Windows: le notifiche dell'app installata portano il suo nome
+if (process.platform === 'win32') app.setAppUserModelId('com.savia.assistant');
+
+// scorciatoia della finestra principale, scritta come la vede l'utente
+const SUMMON_KEYS = process.platform === 'darwin' ? 'Cmd+Option+S' : 'Ctrl+Alt+S';
+
 app.whenReady().then(() => {
+  // macOS: il microfono va chiesto esplicitamente (la parola «Savia» lo usa sempre)
+  if (process.platform === 'darwin' && systemPreferences.askForMediaAccess) {
+    systemPreferences.askForMediaAccess('microphone').catch(() => {});
+  }
+
   protocol.handle('savia', (request) => {
     const urlPath = request.url.slice('savia://'.length).replace(/\?.*$/, '');
     const filePath = path.join(__dirname, urlPath);
@@ -543,6 +591,11 @@ app.whenReady().then(() => {
   fsIndex.init(ctx);
   explorer.init(ctx);
   agentTools.init();
+  aiProvider.init({ loadConfig });
+  pc.init();
+
+  // Pre-carica Whisper in background: la prima frase non paga il caricamento
+  setTimeout(() => { stt.ensure(); }, 1500);
 
   // Cross-window terminal voice commands: any window can send, all windows receive
   ipcMain.on('terminal-voice-command', (event, payload) => {
@@ -557,6 +610,7 @@ app.whenReady().then(() => {
   createWindow();
   setupTray();
   registerGlobalShortcut();
+  quickbar.init(ctx);
   telemetry.refreshBattery();
   setInterval(telemetry.refreshBattery, 15000);
 
@@ -582,6 +636,9 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   callServer.stop();
   mcpServers.stopAll();
+  aiProvider.stop();
+  pc.stop();
+  quickbar.destroy();
   for (const win of toolWindows.values()) {
     try { win.destroy(); } catch (e) { /* ignore */ }
   }

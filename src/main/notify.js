@@ -68,7 +68,8 @@ async function sendWinToast(title, body, urgency) {
     }
   } catch (e) { /* electron notif failed */ }
 
-  // 2) PowerShell Windows Toast → persists in Action Center even after app exits
+  // 2) PowerShell Windows Toast → persists in Action Center even after app exits (solo Windows)
+  if (process.platform !== 'win32') return;
   try {
     const appId = 'S.A.V.I.A';
     const psScript = `

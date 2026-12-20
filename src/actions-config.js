@@ -214,7 +214,6 @@ const SHUTDOWN_KEYWORDS = [
   /^spegni( tantissimo)?( il)?( completamente)? savia/i,
   /^spegni( la| il)?( applicazione| programma| app| software| sistema costruttivo)?$/i,
   /^spegni tutto$/i,
-  /^spegni il computer$/i,
   /^spegniti$/i,
   /^vai a dormire$/i,
   /^chiudi( completamente)?( la| il)?( applicazione| programma| app| software| savia)?$/i,

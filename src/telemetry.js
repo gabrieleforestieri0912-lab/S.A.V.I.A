@@ -63,9 +63,6 @@ function applyRealTelemetry(data) {
     }
   }
 
-  if (Math.random() > 0.82) {
-    addTickerEvent('sys', `OS telemetry: CPU ${cpuVal}% | RAM ${data.memGB}/${data.totalGB}GB | Freq ${data.cpuFreqGHz}GHz | Load ${data.loadAvg}`);
-  }
 }
 
 if (window.electronAPI && window.electronAPI.onTelemetryUpdate) {
